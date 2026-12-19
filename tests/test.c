@@ -85,7 +85,7 @@ static void test_config(void)
     assert(config.global.soc_limit_c == 75 && config.test.hook == HookSpoof);
     parse("[default]\nmode = docked\ngpu_hz = 50\n", &config, &report);
     assert(report.bad_sections == 1 && config.defaults.mode == DockPerfMode_System);
-    parse("[default]\nmode = docked\nmem_hz = 3200000001\n", &config, &report);
+    parse("[default]\nmode = docked\nmem_hz = 3750000001\n", &config, &report);
     assert(report.bad_sections == 1);
     parse("[default]\nmode\n", &config, &report);
     assert(report.bad_sections == 1);
