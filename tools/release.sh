@@ -15,7 +15,7 @@ for d in backend hook ui; do    # ui carries hook/build/subsdk: build hook first
   docker run --rm --user "$(id -u):$(id -g)" -v "$root":/work -w /work "$image" \
     make -C "$d" DEVKITPRO=/opt/devkitpro VERSION="$version"
 done
-# sh tests/run.sh
+sh tests/run.sh
 
 out=$root/dist
 stage=$out/kaiDockPerf-$version
