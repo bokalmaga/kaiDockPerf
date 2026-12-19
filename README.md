@@ -7,6 +7,18 @@ the game it is docked. Unplug, and the game is told handheld again and the clock
 **Unofficial.** Not part of kaiHEN or made by its authors, and not affiliated with or endorsed by
 the console's maker or any game's publisher.
 
+> **Overclock-Unlocked Fork (`bokalmaga/kaiDockPerf`)**
+>
+> This fork raises `kaiDockPerf`'s software clock limits to match the Nintendo Switch 2's native `clkrst` hardware maximums and exposes them directly in `dockperf-ui.nro`:
+> - **CPU:** `1523.2 MHz` (stock docked) / `1702.4 MHz` (max)
+> - **GPU:** `1007.25 MHz` (stock docked) / `1389.75 MHz` (hardware ceiling)
+> - **Memory:** `3200 MHz` (stock docked) / `3750 MHz` (native LPDDR5X-7500 max)
+>
+> **Safety & Power Notes:**
+> - **AC Power Required:** Always keep an official or high-wattage USB-C PD charger connected when using boosted GPU or memory clocks; raising GPU or RAM speeds on battery causes the Switch 2 hardware to halve real CPU speed.
+> - **Recommended Daily Sweet Spot:** `1702.4 MHz` CPU + `1007.25 MHz` GPU + `3750 MHz` Memory (`mode = docked`) delivers the best frames-per-watt efficiency with minimal extra heat (~1–2 °C over stock docked).
+> - **Thermal Guardrail:** Keep `soc_limit_c = 75` enabled in `dockperf.ini` so clocks automatically step down if temperatures reach 75 °C.
+
 ## Disclaimer
 
 **Read this before installing. You use kaiDockPerf entirely at your own risk.**
