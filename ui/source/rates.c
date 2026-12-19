@@ -4,8 +4,8 @@
 
 static const uint32_t presets[RateClockCount][RATES_MAX] = {
     [RateCpu] = { 0, 1523200000u, 1702400000u },
-    [RateGpu] = { 0, 1007250000u },
-    [RateMem] = { 0, 3200000000u },
+    [RateGpu] = { 0, 1007250000u, 1389750000u },
+    [RateMem] = { 0, 3200000000u, 3750000000u },
 };
 
 unsigned rates_offered(int clock, const DockPerfClockRange *range, uint32_t *out)
