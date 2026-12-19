@@ -8,8 +8,8 @@
 
 #define CONFIG_MAX_EXCEPTIONS 64
 // Docked rates read on firmware 23.0.1: the highest GPU and memory rates DockPerf accepts.
-#define GPU_MAX_HZ 1007250000u
-#define MEM_MAX_HZ 3200000000u
+#define GPU_MAX_HZ 1389750000u
+#define MEM_MAX_HZ 3750000000u
 // The CPU's ceiling is checked against the rates the system reports; this only bounds the file.
 #define CPU_MAX_HZ 2500000000u
 
