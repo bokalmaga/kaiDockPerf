@@ -11,8 +11,6 @@ permissions:
   contents: write
 
 env:
-  # The ounce-devkit commit DockPerf was tested with (README.md, "Build"). Its install.sh still
-  # fetches the newest libounce, ouncevk and libkaihen when the image is built.
   DEVKIT_COMMIT: 707bcc9f2ce4042bd34eff03b6d3f7eb2670aa2b
 
 jobs:
@@ -51,7 +49,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${{ steps.pack.outputs.zip }}" --clobber
+          else
+            cat > "$RUNNER_TEMP/notes.md" <<EOF
           Copy the contents of \`sd/\` to the root of the SD card, then open DockPerf from hbmenu and
           install the in-game module from **Module and whitelist**. See \`INSTALL.txt\` and the README.
 
@@ -60,5 +61,6 @@ jobs:
 
           **Read the disclaimer in the README before installing.** Use at your own risk.
           EOF
-          gh release create "$GITHUB_REF_NAME" "${{ steps.pack.outputs.zip }}" \
-            --title "kaiDockPerf $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
+            gh release create "$GITHUB_REF_NAME" "${{ steps.pack.outputs.zip }}" \
+              --title "kaiDockPerf $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
+          fi
