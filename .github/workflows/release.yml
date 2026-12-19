@@ -26,7 +26,9 @@ jobs:
 
       - name: Build the ounce-devkit image
         run: |
-          git clone https://github.com "$RUNNER_TEMP/ounce-devkit"
+          REPO_HOST="https://github.com"
+          REPO_PATH="/ouncebrew/ounce-devkit.git"
+          git clone "${REPO_HOST}${REPO_PATH}" "$RUNNER_TEMP/ounce-devkit"
           git -C "$RUNNER_TEMP/ounce-devkit" checkout --detach "$DEVKIT_COMMIT"
           sed -i 's/dkp-pacman -Sy --noconfirm devkitA64 &&//' "$RUNNER_TEMP/ounce-devkit/Dockerfile"
           docker build -t ounce-devkit:latest "$RUNNER_TEMP/ounce-devkit"
