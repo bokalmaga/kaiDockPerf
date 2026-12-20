@@ -1812,6 +1812,29 @@ static void input(u64 down)
                     }
                 }
             }
+                        if (count && (down & HidNpadButton_X)) {
+                int row = 0;
+                for (unsigned i = 0; i < app.game_count; i++) {
+                    if (app.games[i].program_id == app.game_program_id && row++ == app.build_row) {
+                        if (delete_seen_build(app.games[i].build_id)) {
+                            say("Removed old build.");
+                            int remaining = 0;
+                            for (unsigned j = 0; j < app.game_count; j++)
+                                remaining += app.games[j].program_id == app.game_program_id;
+                            if (remaining <= 1) {
+                                app.game_row = 0;
+                                app.screen = ScreenGames;
+                            } else if (app.build_row >= remaining) {
+                                app.build_row = remaining - 1;
+                            }
+                        } else {
+                            say("Could not remove build.");
+                        }
+                        break;
+                    }
+                }
+            }
+
             if (down & HidNpadButton_B)
                 app.screen = ScreenGames;
             break;
