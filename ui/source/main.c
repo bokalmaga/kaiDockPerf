@@ -717,7 +717,8 @@ static void draw_games(void)
     }
     GameEntry grouped[GAMES_MAX];
     int grouped_count = game_groups(grouped);
-    const int visible = ROWS > 10 ? (ROWS - 7) / 4 : 1;
+    const int rows_for_groups = screen_rows - 3 - 2 - 1;
+    const int visible = rows_for_groups / 4 > 0 ? rows_for_groups / 4 : 1;
     if (app.game_row < app.game_top)
         app.game_top = app.game_row;
     if (app.game_row >= app.game_top + visible)
@@ -733,7 +734,8 @@ static void draw_games(void)
         if (app.game_row == i) {
             fixed_rowf(false, "  Program ID : %016llX", (unsigned long long)entry->program_id);
             char id[33];
-            short_id(entry->build_id, DOCKPERF_BUILD_ID_SIZE, id, sizeof(id));
+            hex(entry->build_id, DOCKPERF_BUILD_ID_SIZE, id);
+            id[32] = '\0';
             fixed_rowf(false, "  Build ID   : %s", id);
         } else {
             fixed_rowf(false, "  Program ID : %04llX...%04llX",
