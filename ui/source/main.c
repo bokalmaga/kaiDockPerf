@@ -543,7 +543,6 @@ static void draw_games(void)
         if (entry->extra_variants > 1) {
             snprintf(label, sizeof(label), "%s (+%d variants)", entry->title, entry->extra_variants);
         }
-        DockPerfProfile profile;
         wrapped_row(app.game_row == i, label);
         if (app.game_row == i) {
             printf("  Program ID : %016llX\n", (unsigned long long)entry->program_id);
@@ -652,7 +651,6 @@ static void draw_editor(void)
 
 // What the installed subsdk is. Another build ID with a backup in place is an earlier DockPerf
 // build (the first install made the backup); without a backup it is kaiHEN's own module.
-static const char *module_state_text(const ModuleInfo *info)
 {
     if (info->state == ModuleCurrent)
         return "DockPerf module: INSTALLED (current)";
