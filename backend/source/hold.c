@@ -96,17 +96,21 @@ static void forget_all(FILE *log, HoldState *hold)
     }
 }
 
-bool hold_release(FILE *log, const ClockIo *io, HoldState *hold, bool docked, const char *reason)
+bool hold_release(FILE *log, const ClockIo *io, const ApmIo *apm_io, HoldState *hold, bool docked, const char *reason)
 {
     fprintf(log, " hold_event=release_%s", reason);
     if (docked) {
         forget_all(log, hold);
     } else {
         bool ok = true;
-        // Memory first, as before: the GPU at a high rate with slow memory was never observed.
-        static const int order[] = { ClockMem, ClockGpu, ClockCpu };
+        // Lower GPU and CPU first, Memory last so GPU never runs at boost clocks with slow RAM.
+        static const int order[] = { ClockGpu, ClockCpu, ClockMem };
         for (int i = 0; i < ClockCount; i++)
             ok = restore_clock(log, io, order[i], &hold->clock[order[i]]) && ok;
+        if (apm_io && apm_io->set_normal) {
+            const int apm_rc = apm_io->set_normal();
+            fprintf(log, " apm_normal_rc=0x%08x", (unsigned)apm_rc);
+        }
         if (!ok) {
             fputs(" hold_event=restore_failed", log);
             return false;
@@ -175,6 +179,10 @@ static bool keep_clock(FILE *log, const ClockIo *io, int clock, ClockOverride *o
         }
         return true;
     }
+    // Re-assert APM boost before reapplying CPU/Mem/GPU in case Horizon reset performance mode.
+    ApmBoostResult abr = apm_enter_boost(apm_io);
+    hold->apm_mode_after = abr.mode_after;
+    hold->apm_boost_rc_last = abr.set_rc;
     (*reapplied)++;
     return apply_clock(log, io, clock, override, override->want_hz, "reapply");
 }
@@ -228,21 +236,23 @@ static void start_hold(FILE *log, const ClockIo *io, const ApmIo *apm_io, const 
             .target_hz = input->target[i], .want_hz = want[i], .base_hz = input->now[i],
         };
     hold->holding = true;
-    for (int i = 0; i < ClockCount; i++) {
-        if (want[i] && !apply_clock(log, io, i, &hold->clock[i], want[i], "apply")) {
-            hold->failed = true;
-            hold_release(log, io, hold, input->docked, "apply_failed");
-            return;
-        }
-    }
+    // Raise Memory first, then CPU and GPU so GPU always has full memory bandwidth.
+static const int order[] = { ClockMem, ClockCpu, ClockGpu };
+for (int i = 0; i < ClockCount; i++) {
+const int c = order[i];
+if (want[c] && !apply_clock(log, io, c, &hold->clock[c], want[c], "apply")) {
+hold->failed = true;
+hold_release(log, io, apm_io, hold, input->docked, "apply_failed");
+return;
 }
-
+}
+}
 bool hold_run(FILE *log, const ClockIo *io, const ApmIo *apm_io, const RateTable rates[ClockCount], HoldState *hold,
-              const HoldInput *input)
+const HoldInput *input)
 {
-    bool event = false;
-    if (input->pid && input->pid != hold->pid) {
-if (hold_active(hold) && !hold_release(log, io, hold, input->docked, "new_launch"))
+bool event = false;
+if (input->pid && input->pid != hold->pid) {
+if (hold_active(hold) && !hold_release(log, io, apm_io, hold, input->docked, "new_launch"))
 return true;
 if (hold->pid) {
 fputs(" hold_event=new_launch", log);
@@ -264,7 +274,7 @@ const char *reason = input->docked ? "docked" : !input->eligible ? "ineligible" 
 hold->hot ? "hot" : hold->failed ? "failed" :
 targets_changed(hold, input->target) ? "config_changed" : NULL;
 if (reason) {
-hold_release(log, io, hold, input->docked, reason);
+hold_release(log, io, apm_io, hold, input->docked, reason);
 event = true;
 } else {
 const uint32_t before = hold->reapplied;
@@ -282,10 +292,11 @@ if (hold->reapplied != before)
 event = true;
 if (!ok) {
 hold->failed = true;
-hold_release(log, io, hold, input->docked, "reapply_failed");
+hold_release(log, io, apm_io, hold, input->docked, "reapply_failed");
 }
 }
-} else if (!hold->failed && input->eligible && !hold->hot && input->now[ClockGpu] == HANDHELD_GPU_HZ) {
+} else if (!hold->failed && input->eligible && !hold->hot &&
+input->now[ClockGpu] > 0 && input->now[ClockGpu] <= HANDHELD_GPU_HZ) {
 if (!hold->stable) {
 hold->stable = true;
 hold->stable_since_ms = input->elapsed_ms;
