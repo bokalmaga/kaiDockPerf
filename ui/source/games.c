@@ -180,13 +180,24 @@ int ui_group_games(GameEntry *entries, int count)
         if (entries[i].program_id == 0)
             continue;
         GameEntry g = entries[i];
-        g.extra_variants = 0;
+        g.extra_builds = 0;
         for (int j = i + 1; j < count; j++) {
-            if (entries[j].program_id == g.program_id && entries[j].build_id == g.build_id) {
-                g.extra_variants++;
-                entries[j].program_id = 0;
+            if (entries[j].program_id != g.program_id)
+                continue;
+            bool build_seen = false;
+            for (int k = i; k < j; k++) {
+                if (entries[k].program_id == g.program_id &&
+                    !memcmp(entries[k].build_id, entries[j].build_id, DOCKPERF_BUILD_ID_SIZE)) {
+                    build_seen = true;
+                    break;
+                }
             }
+            if (!build_seen)
+                g.extra_builds++;
         }
+        for (int j = i + 1; j < count; j++)
+            if (entries[j].program_id == g.program_id)
+                entries[j].program_id = 0;
         entries[out++] = g;
     }
     return out;

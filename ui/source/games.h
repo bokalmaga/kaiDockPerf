@@ -18,13 +18,13 @@ typedef struct {
 
 typedef struct {
     uint64_t program_id;
-    uint64_t build_id;
+    uint8_t build_id[DOCKPERF_BUILD_ID_SIZE];
     char title[96];
     bool module_allowed;
-    int extra_variants;
+    int extra_builds;
 } GameEntry;
 
-// Groups a seen-game array by program ID and build ID in place.
+// Groups a seen-game array by program ID in place and counts the other build IDs.
 int ui_group_games(GameEntry *entries, int count);
 
 // Reads the build ID in an NSO's header (offset 0x40) into out. False when the file is not an NSO.

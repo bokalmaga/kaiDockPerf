@@ -437,9 +437,10 @@ static void test_log(void)
     FILE *file = fopen(path, "r");
     assert(file);
     char contents[128] = { 0 };
-    fread(contents, 1, sizeof(contents) - 1, file);
+    static const char expected[] = "schema=dockperf1\nt_ms=5 log_rotated=1\nthree\n";
+    assert(fread(contents, 1, sizeof(contents) - 1, file) == sizeof(expected) - 1);
     fclose(file);
-    assert(!strcmp(contents, "schema=dockperf1\nt_ms=5 log_rotated=1\nthree\n"));
+    assert(!strcmp(contents, expected));
     fclose(stage);
     unlink(path);
 }
