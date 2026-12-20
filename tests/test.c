@@ -341,8 +341,8 @@ static void test_hold(void)
                      .resume_mc = 65000, .pid = 55 };
 #define STEP(ms) (in.elapsed_ms = (ms), hold_run(log, &io, &apm_io, rates, &hold, &in))
 
-    // Launch boost: GPU 306 MHz is not the handheld rate, so nothing starts.
-    mock.hz[ClockGpu] = 306000000;
+    // Above handheld rate (768 MHz): nothing starts until clocks settle at or below 561 MHz.
+    mock.hz[ClockGpu] = 768000000;
     STEP(0);
     STEP(5000);
     assert(!hold.holding && !mock.writes);
