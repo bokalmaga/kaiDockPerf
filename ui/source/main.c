@@ -1171,14 +1171,14 @@ static void draw_module(void)
     fixed_row(false, "");
     section_row("// MODULE & SPOOFING STATUS");
 
-    const char *mod_txt = app.module_info.state == ModuleCurrent ? "Installed & active" :
-                          app.module_info.state == ModuleMissing ? "Not installed" : "Update available";
+        const char *mod_txt = app.module.state == ModuleCurrent ? "Installed & active" :
+                          app.module.state == ModuleMissing ? "Not installed" : "Update available";
     kv_row("DockPerf hook", mod_txt,
-           app.module_info.state == ModuleCurrent ? COL_GOOD :
-           app.module_info.state == ModuleMissing ? COL_BAD : COL_WARN);
+           app.module.state == ModuleCurrent ? COL_GOOD :
+           app.module.state == ModuleMissing ? COL_BAD : COL_WARN);
     kv_row("Stock kaiHEN backup",
-           app.module_info.backup ? "Saved (restorable)" : "Not saved",
-           app.module_info.backup ? COL_GOOD : COL_BAD);
+           app.module.backup ? "Saved (restorable)" : "Not saved",
+           app.module.backup ? COL_GOOD : COL_BAD);
 
     const int global = kaihen_ini_global_attach(app.kaihen_ini);
     kv_row("Per-game spoofing",
