@@ -388,6 +388,29 @@ static void requested_clocks(const DockPerfStatus *status, DockPerfProfile *out)
         profile_overlay(out, &profile);
 }
 
+static void ui_temp_bar(float current_c, float limit_c)
+{
+    char bar[13];
+    int filled = 0;
+    const char *state = "Safe";
+    const char *color = "\x1b[90m";
+    if (limit_c > 0.0f) {
+        const float ratio = current_c / limit_c;
+        filled = (int)((ratio > 1.0f ? 1.0f : ratio) * 12.0f + 0.5f);
+        state = current_c >= limit_c ? "LIMIT" : current_c >= limit_c - 10.0f ? "WARM" : "Safe";
+        color = current_c >= limit_c ? "\x1b[31m" : current_c >= limit_c - 10.0f ? "\x1b[33m" : "\x1b[32m";
+    }
+    for (int i = 0; i < 12; i++)
+        bar[i] = i < filled ? '=' : '-';
+    bar[12] = '\0';
+    if (limit_c <= 0.0f) {
+        fixed_rowf(false, "  Temperature  : %5.1f C  [%s]  Limit: N/A (Config missing)", current_c, bar);
+        return;
+    }
+    fixed_rowf(false, "  Temperature  : %5.1f C  [%s]  Limit: %.1f C  %s(%s)\x1b[0m",
+               current_c, bar, limit_c, color, state);
+}
+
 // Names the games KaiVesper's folders did not from the system's titles. A host's title is not the
 // game it ran, so do not use a KaiVesper host's title as a game name.
 static void name_from_system(void)
@@ -491,20 +514,13 @@ static void draw_status(void)
                s.flags & DockPerfStatus_Plugged ? "Charging" : "Discharging");
     if (s.soc_mc != INT32_MIN) {
         const float temp = s.soc_mc / 1000.0f;
-        const float limit = s.soc_limit_mc > 0 ? s.soc_limit_mc / 1000.0f : 75.0f;
-        const float ratio = limit > 0 ? temp / limit : 0;
-        int filled = (int)((ratio > 1 ? 1 : ratio) * 12 + 0.5f);
-        const char *state = temp >= limit ? "LIMIT" : temp >= limit - 10 ? "WARM" : "Safe";
-        const char *color = temp >= limit ? "\x1b[31m" : temp >= limit - 10 ? "\x1b[33m" : "\x1b[32m";
-        char bar[13];
-        for (int i = 0; i < 12; i++)
-            bar[i] = i < filled ? '=' : '-';
-        bar[12] = '\0';
-        fixed_rowf(false, "  Temperature  : %5.1f C  [%s]  Limit: %.1f C  %s(%s)\x1b[0m",
-                   temp, bar, limit, color, state);
+        ui_temp_bar(temp, s.soc_limit_mc / 1000.0f);
     } else {
-        fixed_rowf(false, "  Temperature  : Unknown   [------------]  Limit: %.1f C  (Safe)",
-                   s.soc_limit_mc / 1000.0f);
+        const float limit = s.soc_limit_mc / 1000.0f;
+        if (limit <= 0.0f)
+            fixed_row(false, "  Temperature  : Unknown   [------------]  Limit: N/A (Config missing)");
+        else
+            fixed_rowf(false, "  Temperature  : Unknown   [------------]  Limit: %.1f C  (Safe)", limit);
     }
     fixed_rowf(false, "  Clock Hold   : %s", s.flags & DockPerfStatus_Holding ? "ACTIVE" : "INACTIVE (UI in focus)");
     fixed_row(false, s.flags & DockPerfStatus_Module ? "  Game Module  : \x1b[32mATTACHED\x1b[0m" :
