@@ -689,10 +689,7 @@ static void draw_status(void)
     fixed_row(false, pill);
 
     fixed_row(false, "");
-    char sec[128];
-    sec[0] = '\0';
-    ui_append_colored(sec, sizeof(sec), "// SYSTEM", COL_TITLE);
-    fixed_row(false, sec);
+    section_row("// SYSTEM & SPOOFING");
 
     kv_row("Power",
            s.flags & DockPerfStatus_Plugged ? "Plugged in" : "On battery",
@@ -711,18 +708,15 @@ static void draw_status(void)
            s.flags & DockPerfStatus_Holding ? "ON" : "Paused",
            s.flags & DockPerfStatus_Holding ? COL_GOOD : COL_WARN);
 
-    const bool hold_active = (s.flags & DockPerfStatus_Holding) != 0;
-    if (s.flags & DockPerfStatus_Module)
-        kv_row("Game support", "Active", COL_GOOD);
-    else if (hold_active)
-        kv_row("Game support", "Inactive", COL_BAD);
-    else
-        kv_row("Game support", "Not active (menu took over)", COL_BAD);
+        const bool hold_active = (s.flags & DockPerfStatus_Holding) != 0;
+    kv_row("Docked mode spoof",
+           (s.flags & DockPerfStatus_Module) ? "Active" :
+           hold_active ? "Off (enable in Game support)" : "Paused (menu open)",
+           (s.flags & DockPerfStatus_Module) ? COL_GOOD : COL_BAD);
 
     fixed_row(false, "");
-    sec[0] = '\0';
-    ui_append_colored(sec, sizeof(sec), "// FOREGROUND GAME", COL_TITLE);
-    fixed_row(false, sec);
+        section_row("// FOREGROUND GAME");
+
 
     char id[33], pid[24], cpu[24], gpu[24], mem[24];
     short_id(s.build_id, DOCKPERF_BUILD_ID_SIZE, id, sizeof(id));
@@ -744,9 +738,7 @@ static void draw_status(void)
            hold_active ? COL_GOOD : COL_BAD);
 
     fixed_row(false, "");
-    sec[0] = '\0';
-    ui_append_colored(sec, sizeof(sec), "// CLOCKS", COL_TITLE);
-    fixed_row(false, sec);
+        section_row("// CLOCKS");
 
     clock_actual(s.cpu_hz, hold_active, cpu, sizeof(cpu));
     clock_actual(s.gpu_hz, hold_active, gpu, sizeof(gpu));
@@ -758,11 +750,7 @@ static void draw_status(void)
     rates_format(requested.gpu_hz, gpu_req, sizeof(gpu_req));
     rates_format(requested.mem_hz, mem_req, sizeof(mem_req));
 
-    char header_clock[256];
-    header_clock[0] = '\0';
-    ui_append_colored(header_clock, sizeof(header_clock),
-                      "  Domain             Now                   Target                Result", COL_TITLE);
-    fixed_row(false, header_clock);
+        section_row("  Domain             Now                   Target                Result");
 
     const struct { const char *domain; const char *now; const char *target; unsigned now_hz; unsigned target_hz; } clock_rows[] = {
         { "CPU", cpu, cpu_req, s.cpu_hz, requested.cpu_hz },
