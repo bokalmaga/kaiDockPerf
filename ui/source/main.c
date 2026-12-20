@@ -948,6 +948,7 @@ static void draw_module(void)
 {
     header("Module and whitelist");
     fixed_row(false, "\x1b[94m[ MODULE STATUS ]\x1b[0m");
+    fixed_row(false, "");
     const char *module_status = app.module.state == ModuleCurrent ? "\x1b[32mINSTALLED (Active)\x1b[0m" :
                                 app.module.state == ModuleMissing ? "\x1b[31mNOT INSTALLED\x1b[0m" :
                                 "\x1b[33mUPDATE AVAILABLE\x1b[0m";
@@ -963,23 +964,31 @@ static void draw_module(void)
         fixed_row(false, "  Global Access   : \x1b[32mON\x1b[0m  (Every eligible host)");
     else
         fixed_row(false, "  Global Access   : \x1b[31mOFF\x1b[0m  (Only whitelisted hosts load module)");
-    printf("\n");
+    fixed_row(false, "  --------------------------------------------------------------------------");
     fixed_row(false, "\x1b[94m[ ACTIONS ]\x1b[0m");
+    fixed_row(false, "");
     fixed_row(app.module_row == 0, "Install / update DockPerf game module");
     fixed_row(app.module_row == 1, "Restore kaiHEN's original module");
 
-    printf("\n");
+    fixed_row(false, "  --------------------------------------------------------------------------");
     fixed_row(false, "\x1b[94m[ WHITELIST BY HOST ]\x1b[0m");
+    fixed_row(false, "");
     static uint64_t ids[CANDIDATES_MAX];
     const unsigned count = whitelist_candidates(ids, CANDIDATES_MAX);
     if (!count)
         wrapped_text("No eligible Switch 2 games found.", "  ", 2);
-    const int visible = ROWS > 20 ? (ROWS - 20) / 3 : 1;
+    const int fixed_rows = 15;
+    const int rows_for_hosts = (screen_rows - 5 - fixed_rows) / 2;
+    const int visible = rows_for_hosts > 0 ? rows_for_hosts : 0;
     const int selected = app.module_row - MODULE_ACTIONS;
-    if (selected >= 0 && selected < app.module_top)
-        app.module_top = selected;
-    if (selected >= app.module_top + visible)
-        app.module_top = selected - visible + 1;
+    if (visible > 0) {
+        if (selected >= 0 && selected < app.module_top)
+            app.module_top = selected;
+        if (selected >= app.module_top + visible)
+            app.module_top = selected - visible + 1;
+    }
+    if (count && !visible)
+        fixed_row(false, "Console too short to show whitelist entries.");
     for (unsigned i = (unsigned)app.module_top; i < count && i < (unsigned)app.module_top + visible; i++) {
         const int own = app.kaihen_ini_readable ? kaihen_ini_game_attach(app.kaihen_ini, ids[i]) : -1;
         char label[128];
@@ -990,7 +999,7 @@ static void draw_module(void)
         const char *color = own == 1 ? "\x1b[32m" : own == 0 ? "\x1b[31m" : "\x1b[33m";
         fixed_rowf(app.module_row == (int)(MODULE_ACTIONS + i), "%s %s%s\x1b[0m", check, color, state);
     }
-    if (count)
+    if (count && visible)
         fixed_rowf(false, "Showing %u-%u of %u", (unsigned)app.module_top + 1,
                    (unsigned)app.module_top + (count - (unsigned)app.module_top < (unsigned)visible ?
                                                  count - (unsigned)app.module_top : (unsigned)visible), count);
