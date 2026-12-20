@@ -508,39 +508,56 @@ static void draw_games(void)
         footer("B back");
         return;
     }
+    GameEntry grouped[GAMES_MAX];
+    int grouped_count = 0;
+    for (unsigned i = 0; i < app.game_count; i++) {
+        uint64_t build_id = 0;
+        memcpy(&build_id, app.games[i].build_id, sizeof(build_id));
+        grouped[grouped_count].program_id = app.games[i].program_id;
+        grouped[grouped_count].build_id = build_id;
+        grouped[grouped_count].module_allowed =
+            app.kaihen_ini_readable && kaihen_ini_attaches(app.kaihen_ini, app.games[i].program_id);
+        grouped[grouped_count].extra_variants = 0;
+        games_label(&app.games[i], grouped[grouped_count].title, sizeof(grouped[grouped_count].title));
+        grouped_count++;
+    }
+    grouped_count = ui_group_games(grouped, grouped_count);
     const int visible = ROWS > 10 ? (ROWS - 7) / 3 : 1;
     if (app.game_row < app.game_top)
         app.game_top = app.game_row;
     if (app.game_row >= app.game_top + visible)
         app.game_top = app.game_row - visible + 1;
-    for (int i = app.game_top; i < (int)app.game_count && i < app.game_top + visible; i++) {
-        const Game *game = &app.games[i];
-        char label[GAME_NAME_SIZE];
-        games_label(game, label, sizeof(label));
+    for (int i = app.game_top; i < grouped_count && i < app.game_top + visible; i++) {
+        const GameEntry *entry = &grouped[i];
+        char label[96];
+        snprintf(label, sizeof(label), "%s%s", entry->title,
+                 entry->extra_variants ? " (+1 duplicate merged)" : "");
+        if (entry->extra_variants > 1) {
+            snprintf(label, sizeof(label), "%s (+%d variants)", entry->title, entry->extra_variants);
+        }
         DockPerfProfile profile;
-        const DockPerfKey key = build_key(game);
-        const bool exception = client_get_profile(&app.client, &key, &profile);
         wrapped_row(app.game_row == i, label);
-        char program[24], build[24], details[112];
-        snprintf(program, sizeof(program), "%04X...%04X",
-                 (unsigned)(game->program_id >> 48), (unsigned)(game->program_id & 0xffff));
-        short_id(game->build_id, DOCKPERF_BUILD_ID_SIZE, build, sizeof(build));
-        snprintf(details, sizeof(details), "Program: %s   Build: %s", program, build);
-        wrapped_text(details, "  ", 2);
-        const char *module = !app.kaihen_ini_readable ? "unknown (list unreadable)" :
-                             kaihen_ini_attaches(app.kaihen_ini, game->program_id) ? "ALLOWED" : "NOT ALLOWED";
-        const char *profile_name = exception ?
-            (profile.set_mask & DockPerfField_Mode ? mode_name(profile.mode) : "custom") : "default";
-        const char *color = !app.kaihen_ini_readable ? "\x1b[33m" :
-                            kaihen_ini_attaches(app.kaihen_ini, game->program_id) ? "\x1b[32m" : "\x1b[31m";
-        printf("  Profile: %s   Module: %s%s\x1b[0m\n", profile_name, color, module);
+        if (app.game_row == i) {
+            printf("  Program ID : %016llX\n", (unsigned long long)entry->program_id);
+            printf("  Build ID   : %016llX\n", (unsigned long long)entry->build_id);
+        } else {
+            printf("  Program ID : %04llX...%04llX\n",
+                   (unsigned long long)(entry->program_id >> 48),
+                   (unsigned long long)(entry->program_id & 0xffff));
+            printf("  Build ID   : %012llX...%04llX\n",
+                   (unsigned long long)(entry->build_id >> 16),
+                   (unsigned long long)(entry->build_id & 0xffff));
+        }
+        const char *module = entry->module_allowed ? "ALLOWED" : "NOT ALLOWED";
+        const char *color = entry->module_allowed ? "\x1b[32m" : "\x1b[31m";
+        printf("  Profile    : DEFAULT          Module: %s%s\x1b[0m\n", color, module);
     }
     if (app.kaihen_ini_readable) {
         unsigned allowed = 0;
-        for (unsigned i = 0; i < app.game_count; i++)
-            allowed += kaihen_ini_attaches(app.kaihen_ini, app.games[i].program_id);
-        printf("Total: %u entries (%u allowed, %u blocked)\n", app.game_count, allowed,
-               app.game_count - allowed);
+        for (int i = 0; i < grouped_count; i++)
+            allowed += grouped[i].module_allowed;
+        printf("Total: %d entries (%u allowed, %u blocked)\n", grouped_count, allowed,
+               (unsigned)grouped_count - allowed);
     } else {
         printf("Total: %u entries; module permission state unknown\n", app.game_count);
     }
@@ -1195,8 +1212,11 @@ static void input(u64 down)
                 app.game_row = (app.game_row + (int)app.game_count - 1) % (int)app.game_count;
             if (app.game_count && (down & HidNpadButton_AnyDown))
                 app.game_row = (app.game_row + 1) % (int)app.game_count;
-            if (app.game_count && (down & HidNpadButton_A))
-                open_editor(app.game_row);
+            if (app.game_count && (down & HidNpadButton_A)) {
+                // The visible rows are grouped; map the row to the first raw entry.
+                unsigned raw = app.game_row < (int)app.game_count ? (unsigned)app.game_row : 0;
+                open_editor((int)raw);
+            }
             if (down & HidNpadButton_B)
                 app.screen = ScreenMenu;
             break;

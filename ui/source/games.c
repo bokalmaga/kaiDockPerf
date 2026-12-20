@@ -173,6 +173,25 @@ static int newest_first(const void *a, const void *b)
     return x->order < y->order ? 1 : x->order > y->order ? -1 : 0;
 }
 
+int ui_group_games(GameEntry *entries, int count)
+{
+    int out = 0;
+    for (int i = 0; i < count; i++) {
+        if (entries[i].program_id == 0)
+            continue;
+        GameEntry g = entries[i];
+        g.extra_variants = 0;
+        for (int j = i + 1; j < count; j++) {
+            if (entries[j].program_id == g.program_id && entries[j].build_id == g.build_id) {
+                g.extra_variants++;
+                entries[j].program_id = 0;
+            }
+        }
+        entries[out++] = g;
+    }
+    return out;
+}
+
 unsigned games_load(const GamesPaths *paths, Game *out, unsigned max)
 {
     static SeenList list;

@@ -219,6 +219,18 @@ static void test_rates(void)
     assert(!strcmp(text, "3200 MHz"));
 }
 
+static void test_game_grouping(void)
+{
+    GameEntry entries[] = {
+        { .program_id = 0x04008BE0262BC000ull, .build_id = 1, .title = "REBIRTH DEMO" },
+        { .program_id = 0x04008BE0262BC000ull, .build_id = 1, .title = "REBIRTH DEMO VARIANT" },
+        { .program_id = 0x0100000000000000ull, .build_id = 2, .title = "Tales" },
+    };
+    assert(ui_group_games(entries, 3) == 2);
+    assert(entries[0].extra_variants == 1);
+    assert(entries[1].program_id == 0x0100000000000000ull);
+}
+
 int main(void)
 {
     snprintf(dir, sizeof(dir), "%s/dockperf-ui-test-XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
@@ -226,6 +238,7 @@ int main(void)
     test_kaihen_ini();
     test_module();
     test_games();
+    test_game_grouping();
     test_rates();
     printf("dockperf ui host checks passed: kaihen.ini, module, games, rates.\n");
     return 0;
