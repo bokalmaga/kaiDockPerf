@@ -612,27 +612,35 @@ static void draw_menu(void)
     footer(menu_footer);
 }
 
-static void kv_row(const char *key, const char *val, UiColor val_col)
+static void section_row(const char *title)
 {
-    char row[512];
+    char buf[128];
+    buf[0] = '\0';
+    ui_append_colored(buf, sizeof(buf), title, COL_TITLE);
+    fixed_row(false, buf);
+}
+
+static void aligned_row(bool selected, const char *left, UiColor lcol, const char *right, UiColor rcol)
+{
+    char row[512], spaces[80];
     row[0] = '\0';
-    const int width = 76;
-    int klen = (int)visible_length(key);
-    int vlen = (int)visible_length(val);
-    int pad = width - 2 - klen - vlen;
-    if (pad < 2)
-        pad = 2;
-    char spaces[80];
-    if (pad >= (int)sizeof(spaces))
-        pad = (int)sizeof(spaces) - 1;
+    int pad = 76 - (int)visible_length(left) - (int)visible_length(right);
+    if (pad < 2) pad = 2;
+    if (pad >= (int)sizeof(spaces)) pad = (int)sizeof(spaces) - 1;
     memset(spaces, ' ', (size_t)pad);
     spaces[pad] = '\0';
 
-    ui_append_colored(row, sizeof(row), "  ", COL_LABEL);
-    ui_append_colored(row, sizeof(row), key, COL_LABEL);
+    ui_append_colored(row, sizeof(row), left, lcol);
     ui_append_colored(row, sizeof(row), spaces, COL_LABEL);
-    ui_append_colored(row, sizeof(row), val, val_col);
-    fixed_row(false, row);
+    ui_append_colored(row, sizeof(row), right, rcol);
+    fixed_row(selected, row);
+}
+
+static void kv_row(const char *key, const char *val, UiColor vcol)
+{
+    char left[128];
+    snprintf(left, sizeof(left), "  %s", key);
+    aligned_row(false, left, COL_LABEL, val, vcol);
 }
 
 static void draw_status(void)
