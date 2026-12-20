@@ -530,7 +530,7 @@ static void draw_editor(void)
                  "  ", 2);
     if (!e->is_default && e->whitelist >= 0) {
         const Game *game = &app.games[e->game];
-        char program[24], warning[160];
+        char program[24], warning[256];
         snprintf(program, sizeof(program), "%04X...%04X",
                  (unsigned)(game->program_id >> 48), (unsigned)(game->program_id & 0xffff));
         snprintf(warning, sizeof(warning),
