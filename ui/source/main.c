@@ -317,6 +317,11 @@ static const char *mode_name(int64_t mode)
     return mode == DockPerfMode_Docked ? "docked" : mode == DockPerfMode_Handheld ? "handheld" : "system";
 }
 
+static const char *mode_display_name(int64_t mode)
+{
+    return mode == DockPerfMode_Docked ? "Docked" : mode == DockPerfMode_Handheld ? "Handheld" : "System";
+}
+
 static void field_text(int field, int64_t value, char *out, unsigned size)
 {
     switch (field) {
@@ -561,16 +566,22 @@ static void draw_status(void)
     fixed_rowf(false, "  Title       : %s", label);
     fixed_rowf(false, "  Program ID  : %s", pid);
     fixed_rowf(false, "  Build ID    : %s", id);
-    fixed_rowf(false, "  Profile     : %s -> %s", s.source == DockPerfKey_Default ? "DEFAULT" :
-               s.source == DockPerfKey_Program ? "PROGRAM" : "BUILD", mode_name(s.mode));
+    const bool hold_active = (s.flags & DockPerfStatus_Holding) != 0;
+    const bool ui_released = !hold_active && !(s.flags & DockPerfStatus_Focus);
+    const char *profile_source = s.source == DockPerfKey_Default ? "DEFAULT" :
+                                 s.source == DockPerfKey_Program ? "PROGRAM" : "BUILD";
+    if (ui_released)
+        fixed_rowf(false, "  Profile     : %s (%s) -> Released (UI mode)", profile_source, mode_name(s.mode));
+    else
+        fixed_rowf(false, "  Profile     : %s -> %s", profile_source, mode_display_name(s.mode));
     char reported[128];
-    snprintf(reported, sizeof(reported), "Mode=%s   Performance=%s",
+    snprintf(reported, sizeof(reported), "Mode=%s   Performance=%s%s",
              s.report_op == DOCKPERF_REPORT_PASSTHROUGH ? "system" : s.report_op ? "docked" : "handheld",
-             s.report_perf == DOCKPERF_REPORT_PASSTHROUGH ? "real" : s.report_perf ? "boosted" : "normal");
+             s.report_perf == DOCKPERF_REPORT_PASSTHROUGH ? "real" : s.report_perf ? "boosted" : "normal",
+             hold_active ? "" : " (system fallback)");
     fixed_rowf(false, "  Reported    : %s", reported);
     printf("\n");
     fixed_row(false, "\x1b[94m[ CLOCKS (LIVE) ]\x1b[0m");
-    const bool hold_active = (s.flags & DockPerfStatus_Holding) != 0;
     clock_actual(s.cpu_hz, hold_active, cpu, sizeof(cpu));
     clock_actual(s.gpu_hz, hold_active, gpu, sizeof(gpu));
     clock_actual(s.mem_hz, hold_active, mem, sizeof(mem));
