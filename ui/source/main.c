@@ -827,9 +827,6 @@ static void draw_status(void)
     fixed_rowf(false, "%s; %u lines lost",
                log.enabled ? ui_str(S_LOG_ON) : ui_str(S_LOG_OFF), (unsigned)log.lost);
     footer("B back   (status refreshes every second)");
-}
-
-static int game_groups(GameEntry *grouped);
 
 static void draw_games(void)
 {
