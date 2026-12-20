@@ -717,9 +717,9 @@ static void draw_editor(void)
     printf("  Setting          Value           Description\n");
     printf("  --------------------------------------------------------------------------\n");
     static const char *const short_help[FieldCount] = {
-        "Reports docked while plugged in handheld",
-        "Show on-screen clock toast when applied",
-        "Keep system CPU scaling (safe)",
+        "Docked report while plugged in",
+        "Show on-screen toast",
+        "System CPU scaling (safe)",
         "Target GPU clock when held",
         "Target RAM clock when held",
     };
@@ -735,7 +735,7 @@ static void draw_editor(void)
             field_text(f, e->value[f], value, sizeof(value));
         }
         char line[256];
-        snprintf(line, sizeof(line), "%-16s < %s >  %s", names[f], value, short_help[f]);
+        snprintf(line, sizeof(line), "%-14s < %s >  %-30.30s", names[f], value, short_help[f]);
         fixed_row(e->row == row, line);
     }
     if (!e->is_default) {
@@ -755,11 +755,11 @@ static void draw_editor(void)
     }
     printf("  --------------------------------------------------------------------------\n");
     static const char *const field_help[FieldCount] = {
-        "Docked reports docked while plugged in during handheld play.",
-        "Show an on-screen notification when a profile is applied.",
-        "System leaves the CPU clock scaling unchanged.",
-        "Target GPU clock while DockPerf's clock hold is active.",
-        "Target memory clock while DockPerf's clock hold is active.",
+        "Docked report while plugged in",
+        "Show on-screen toast",
+        "System CPU scaling (safe)",
+        "Target GPU clock when held",
+        "Target RAM clock when held",
     };
     char context[256];
     if (e->row < FieldCount)
