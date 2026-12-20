@@ -250,8 +250,8 @@ static bool read_power(FILE *log, const Connection *psm)
     const Result charger_rc = psmGetChargerType(&charger);
     const Result enough_rc = psmIsEnoughPowerSupplied(&enough);
     if (R_FAILED(charger_rc) || R_FAILED(enough_rc)) {
-        fprintf(log, " charger_rc=0x%08" PRIx32 " enough_rc=0x%08" PRIx32, (uint32_t)charger_rc,
-                (uint32_t)enough_rc);
+        fprintf(log, " service=psm charger_rc=0x%08" PRIx32 " service=psm enough_rc=0x%08" PRIx32,
+                (uint32_t)charger_rc, (uint32_t)enough_rc);
         return false;
     }
     fprintf(log, " charger=%u enough=%d", (unsigned)charger, enough);
@@ -857,7 +857,7 @@ static void run(LogSink *sink, Services *services)
         if (pid)
             fprintf(out, " pid=%" PRIu64, (uint64_t)pid);
         else if (R_FAILED(pid_rc) && pid_rc != NO_APPLICATION_RESULT)
-            fprintf(out, " pid_rc=0x%08" PRIx32, (uint32_t)pid_rc);
+            fprintf(out, " service=pm_dmnt pid_rc=0x%08" PRIx32, (uint32_t)pid_rc);
         const bool focus = pid && read_focus(out, services, program_id);
         const bool plugged = read_power(out, &services->psm);
         ApmPerformanceMode apm_mode = ApmPerformanceMode_Invalid;
@@ -868,14 +868,14 @@ static void run(LogSink *sink, Services *services)
         if (real_known)
             fprintf(out, " apm=%d", (int)apm_mode);
         else
-            fprintf(out, " apm_rc=0x%08" PRIx32, (uint32_t)apm_rc);
+            fprintf(out, " service=apm apm_rc=0x%08" PRIx32, (uint32_t)apm_rc);
         const s32 soc_mc = read_temperature(out, services, elapsed_ms);
         u32 now[ClockCount] = { 0 };
         for (int i = 0; i < ClockCount; i++) {
             const Result rc = clock_get(services, i, &now[i]);
             if (R_FAILED(rc)) {
                 now[i] = 0;
-                fprintf(out, " %s_rc=0x%08" PRIx32, clock_names[i], (uint32_t)rc);
+                fprintf(out, " service=clkrst %s_rc=0x%08" PRIx32, clock_names[i], (uint32_t)rc);
             } else
                 fprintf(out, " %s_hz=%" PRIu32, clock_names[i], now[i]);
         }

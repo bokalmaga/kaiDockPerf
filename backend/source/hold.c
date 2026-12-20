@@ -201,6 +201,15 @@ bool hold_run(FILE *log, const ClockIo *io, const RateTable rates[ClockCount], H
               const HoldInput *input)
 {
     bool event = false;
+    if (input->soc_mc != INT32_MIN && input->soc_mc > input->limit_mc + 5000) {
+        if (++hold->cutoff_samples >= 3 && !hold->hot) {
+            hold->hot = true;
+            fputs(" hold_event=hot safety_cutoff=temp_limit_plus_5", log);
+            event = true;
+        }
+    } else {
+        hold->cutoff_samples = 0;
+    }
     if (input->pid && input->pid != hold->pid) {
         if (hold_active(hold) && !hold_release(log, io, hold, input->docked, "new_launch"))
             return true;

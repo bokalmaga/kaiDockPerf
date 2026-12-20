@@ -502,6 +502,8 @@ static void draw_status(void)
                              mem_overridden ? "\x1b[33mOverridden\x1b[0m" : "Held";
     printf("  Memory     %-15s %-15s %s\n", mem, mem_req, mem_status);
     printf("\n\x1b[33m[ UI MODE ]\x1b[0m Clock hold is released while this UI is in foreground.\n");
+    if (s.flags & DockPerfStatus_Hot)
+        printf("\x1b[33m[ ! ] Temperature safety cutoff active. Clocks released.\x1b[0m\n");
     printf("Log: %s; %u lines lost\n", log.enabled ? "on" : "off", (unsigned)log.lost);
     footer("B back   (status refreshes every second)");
 }
@@ -1246,7 +1248,9 @@ int main(void)
             break;
         input(down);
         const u64 now = armGetSystemTick();
-        const bool refresh = app.screen == ScreenStatus && now - last_refresh >= armGetSystemTickFreq();
+        const u64 interval = app.screen == ScreenStatus ? armGetSystemTickFreq() :
+                             5 * armGetSystemTickFreq();
+        const bool refresh = now - last_refresh >= interval;
         if (down || refresh) {
             if (refresh)
                 last_refresh = now;

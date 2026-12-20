@@ -52,6 +52,7 @@ typedef struct {
     ClockOverride clock[ClockCount];
     uint32_t reapplied;
     bool gpu_override_warned;
+    uint32_t cutoff_samples;
 } HoldState;
 
 typedef struct {
