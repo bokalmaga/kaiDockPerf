@@ -829,32 +829,6 @@ static void draw_status(void)
     footer("B back   (status refreshes every second)");
 }
 
-    if (hold_active) {
-        char hold[128];
-        hold[0] = '\0';
-        ui_append_colored(hold, sizeof(hold), "[ HOLD ACTIVE ] Boost is on.", COL_GOOD);
-        fixed_row(false, hold);
-    } else {
-        char paused[256];
-        paused[0] = '\0';
-        ui_append_colored(paused, sizeof(paused),
-                          "[ BOOST PAUSED ] Menu is open - boost resumes when you return.", COL_WARN);
-        fixed_row(false, paused);
-    }
-    if (s.flags & DockPerfStatus_Hot)
-    {
-        char hot[256];
-        hot[0] = '\0';
-        ui_append_colored(hot, sizeof(hot),
-                          "[ ! ] Temperature safety cutoff active. Clocks released.", COL_WARN);
-        fixed_row(false, hot);
-    }
-    fixed_row(false, "");
-    fixed_rowf(false, "%s; %u lines lost",
-               log.enabled ? ui_str(S_LOG_ON) : ui_str(S_LOG_OFF), (unsigned)log.lost);
-    footer("B back   (status refreshes every second)");
-}
-
 static int game_groups(GameEntry *grouped);
 
 static void draw_games(void)
@@ -872,7 +846,7 @@ static void draw_games(void)
     if (app.game_row < app.game_top)
         app.game_top = app.game_row;
     if (app.game_row >= app.game_top + visible)
-        app.game_top = app.game_row - visible + 1;
+        app.game_toppp.game_row - visible + 1;
     for (int i = app.game_top; i < grouped_count && i < app.game_top + visible; i++) {
         const GameEntry *entry = &grouped[i];
         char label[256];
