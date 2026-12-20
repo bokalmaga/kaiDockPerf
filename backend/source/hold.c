@@ -161,7 +161,7 @@ static bool targets_changed(const HoldState *hold, const uint32_t *target)
     return false;
 }
 
-static void start_hold(FILE *log, const ClockIo *io, const RateTable rates[ClockCount], HoldState *hold,
+static void start_hold(FILE *log, const ClockIo *io, const ApmIo *apm_io, const RateTable rates[ClockCount], HoldState *hold,
                        const HoldInput *input)
 {
     // Decide every clock before writing any, so a bad request writes nothing.
@@ -182,6 +182,17 @@ static void start_hold(FILE *log, const ClockIo *io, const RateTable rates[Clock
         want[i] = target;
     }
     fputs(" hold_event=start", log);
+    ApmBoostResult ab = apm_enter_boost(apm_io);
+    fprintf(log, " apm_mode_before=%s apm_mode_after=%s apm_boost_rc=0x%08x apm_boost_ok=%d",
+            apm_mode_name(ab.mode_before), apm_mode_name(ab.mode_after),
+            (unsigned)ab.set_rc, ab.is_boost ? 1 : 0);
+    if (!ab.is_boost) {
+        fputs(" [WARN] APM boost not entered; skipping clock apply\n", log);
+        hold->failed = true;
+        hold->held = true;
+        hold->holding = false;
+        return;
+    }
     hold->held = true;
     for (int i = 0; i < ClockCount; i++)
         hold->clock[i] = (ClockOverride){
@@ -197,7 +208,7 @@ static void start_hold(FILE *log, const ClockIo *io, const RateTable rates[Clock
     }
 }
 
-bool hold_run(FILE *log, const ClockIo *io, const RateTable rates[ClockCount], HoldState *hold,
+bool hold_run(FILE *log, const ClockIo *io, const ApmIo *apm_io, const RateTable rates[ClockCount], HoldState *hold,
               const HoldInput *input)
 {
     bool event = false;
@@ -262,7 +273,7 @@ bool hold_run(FILE *log, const ClockIo *io, const RateTable rates[ClockCount], H
         const uint64_t wait_ms = hold->held ? 0 : HOLD_STABLE_MS;
         if (input->elapsed_ms - hold->stable_since_ms >= wait_ms) {
             event = true;
-            start_hold(log, io, rates, hold, input);
+            start_hold(log, io, apm_io, rates, hold, input);
         }
     } else {
         hold->stable = false;

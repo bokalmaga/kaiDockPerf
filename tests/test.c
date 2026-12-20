@@ -10,6 +10,7 @@
 #include "../backend/source/config.h"
 #include "../backend/source/hold.h"
 #include "../backend/source/logsink.h"
+#include "../backend/source/apm_boost.h"
 #include "../backend/source/policy.h"
 #include "../backend/source/seen.h"
 
@@ -254,6 +255,48 @@ static void test_policy(void)
     assert(!policy_hold_eligible(true, &profile, true, true, true, false));
 }
 
+typedef struct {
+    int mode;
+    int set_rc;
+    int get_rc;
+} ApmMock;
+
+static ApmMock apm_mock_state;
+
+static int apm_mock_get_mode(int *out_mode)
+{
+    if (apm_mock_state.get_rc)
+        return apm_mock_state.get_rc;
+    *out_mode = apm_mock_state.mode;
+    return 0;
+}
+
+static int apm_mock_set_boost(void)
+{
+    if (!apm_mock_state.set_rc)
+        apm_mock_state.mode = 1;
+    return apm_mock_state.set_rc;
+}
+
+static int apm_mock_set_normal(void)
+{
+    apm_mock_state.mode = 0;
+    return 0;
+}
+
+static void test_apm_enter_boost(void)
+{
+    const ApmIo io = { apm_mock_get_mode, apm_mock_set_boost, apm_mock_set_normal };
+    apm_mock_state = (ApmMock){ .mode = 0 };
+    ApmBoostResult ok = apm_enter_boost(&io);
+    assert(ok.is_boost && ok.set_rc == 0);
+    assert(ok.mode_before == 0 && ok.mode_after == 1);
+
+    apm_mock_state = (ApmMock){ .mode = 0, .set_rc = -2 };
+    ApmBoostResult fail = apm_enter_boost(&io);
+    assert(!fail.is_boost && fail.set_rc != 0 && fail.mode_after == -1);
+}
+
 // A console whose clocks read what was last written, unless a test says otherwise.
 typedef struct {
     uint32_t hz[ClockCount];
@@ -287,6 +330,8 @@ static void test_hold(void)
 {
     Mock mock = { .hz = { 1100800000, 561000000, 2133000000u } };
     const ClockIo io = { mock_get, mock_set, &mock };
+    apm_mock_state = (ApmMock){ .mode = 0 };
+    const ApmIo apm_io = { apm_mock_get_mode, apm_mock_set_boost, apm_mock_set_normal };
     const RateTable rates[ClockCount] = { range(204000000, 1785600000), range(306000000, 1389750000),
                                           range(204000000, 3750000000u) };
     uint32_t target[ClockCount] = { 0, 1007250000, 3200000000u };
@@ -294,7 +339,7 @@ static void test_hold(void)
     FILE *log = fopen("/dev/null", "w");
     HoldInput in = { .target = target, .eligible = true, .now = mock.hz, .soc_mc = 45000, .limit_mc = 75000,
                      .resume_mc = 65000, .pid = 55 };
-#define STEP(ms) (in.elapsed_ms = (ms), hold_run(log, &io, rates, &hold, &in))
+#define STEP(ms) (in.elapsed_ms = (ms), hold_run(log, &io, &apm_io, rates, &hold, &in))
 
     // Launch boost: GPU 306 MHz is not the handheld rate, so nothing starts.
     mock.hz[ClockGpu] = 306000000;
@@ -452,6 +497,7 @@ int main(void)
     test_config();
     test_seen();
     test_policy();
+    test_apm_enter_boost();
     test_hold();
     test_log();
     rmdir(dir);

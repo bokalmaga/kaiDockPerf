@@ -19,6 +19,7 @@
 
 #include "config.h"
 #include "hold.h"
+#include "apm_boost.h"
 #include "logsink.h"
 #include "policy.h"
 #include "seen.h"
@@ -913,7 +914,7 @@ static void run(LogSink *sink, Services *services)
                 .gpu_lock_retry_ms = config.global.gpu_lock_retry_ms,
                 .gpu_lock_max_retries = config.global.gpu_lock_max_retries,
             };
-            event |= hold_run(out, &io, rates, &hold, &input);
+            event |= hold_run(out, &io, apm_io_switch(), rates, &hold, &input);
         }
 
         mutexLock(&shared.lock);
