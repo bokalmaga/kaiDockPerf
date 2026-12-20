@@ -37,3 +37,5 @@ void client_clock_range(Client *client, int clock, DockPerfClockRange *out);
 bool client_get_profile(Client *client, const DockPerfKey *key, DockPerfProfile *out);
 Result client_set_profile(Client *client, const DockPerfProfile *profile);
 Result client_delete_profile(Client *client, const DockPerfKey *key);
+bool client_get_global(Client *client, DockPerfGlobal *out);
+Result client_set_global(Client *client, const DockPerfGlobal *global);

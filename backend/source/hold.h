@@ -7,6 +7,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include "apm_boost.h"
+
 enum { ClockCpu, ClockGpu, ClockMem, ClockCount };
 enum { MaxRates = 32 };
 // PcvClockRatesListType.
@@ -53,6 +55,8 @@ typedef struct {
     uint32_t reapplied;
     bool gpu_override_warned;
     uint32_t cutoff_samples;
+    int apm_mode_after;
+    int apm_boost_rc_last;
 } HoldState;
 
 typedef struct {
@@ -74,7 +78,7 @@ extern const char *const clock_names[ClockCount];
 bool supported_rate(const RateTable *rates, uint32_t hz);
 bool hold_active(const HoldState *hold);
 // One sample. Returns true when something happened that belongs in the log.
-bool hold_run(FILE *log, const ClockIo *io, const RateTable rates[ClockCount], HoldState *hold,
+bool hold_run(FILE *log, const ClockIo *io, const ApmIo *apm_io, const RateTable rates[ClockCount], HoldState *hold,
               const HoldInput *input);
 // Gives every clock back now (DockPerf turned off, shutdown). False when a restore must be retried.
 bool hold_release(FILE *log, const ClockIo *io, HoldState *hold, bool docked, const char *reason);
