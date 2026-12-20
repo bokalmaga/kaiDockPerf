@@ -417,11 +417,6 @@ static const char *mode_name(int64_t mode)
     return mode == DockPerfMode_Docked ? "docked" : mode == DockPerfMode_Handheld ? "handheld" : "system";
 }
 
-static const char *mode_display_name(int64_t mode)
-{
-    return mode == DockPerfMode_Docked ? "Docked" : mode == DockPerfMode_Handheld ? "Handheld" : "System";
-}
-
 static void field_text(int field, int64_t value, char *out, unsigned size)
 {
     switch (field) {
