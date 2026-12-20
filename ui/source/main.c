@@ -777,25 +777,20 @@ static void draw_status(void)
     }
 
     fixed_row(false, "");
-    if (hold_active) {
-        char hold[128];
-        hold[0] = '\0';
-        ui_append_colored(hold, sizeof(hold), "  [ HOLD ACTIVE ] Boost is on.", COL_GOOD);
-        fixed_row(false, hold);
-    } else {
-        char paused[256];
-        paused[0] = '\0';
-        ui_append_colored(paused, sizeof(paused),
-                          "  [ BOOST PAUSED ] Menu is open - boost resumes when you return.", COL_WARN);
-        fixed_row(false, paused);
-    }
+        char msg[256];
+    msg[0] = '\0';
+    ui_append_colored(msg, sizeof(msg),
+                      hold_active ? "  [ BOOST ACTIVE ] Custom clocks are applied and locked." :
+                                    "  [ BOOST PAUSED ] Menu is open - boost resumes when you return.",
+                      hold_active ? COL_GOOD : COL_WARN);
+    fixed_row(false, msg);
     if (s.flags & DockPerfStatus_Hot) {
-        char hot[256];
-        hot[0] = '\0';
-        ui_append_colored(hot, sizeof(hot),
+        msg[0] = '\0';
+        ui_append_colored(msg, sizeof(msg),
                           "  [ ! ] Temperature safety cutoff active. Clocks released.", COL_WARN);
-        fixed_row(false, hot);
+        fixed_row(false, msg);
     }
+
     fixed_row(false, "");
     fixed_rowf(false, "  %s; %u lines lost",
                log.enabled ? ui_str(S_LOG_ON) : ui_str(S_LOG_OFF), (unsigned)log.lost);
