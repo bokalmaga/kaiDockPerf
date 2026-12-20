@@ -697,7 +697,7 @@ static void program_label(uint64_t id, char *out, unsigned size)
             games_label(&app.games[g], first, sizeof(first));
     }
     if (found > 1) {
-        snprintf(out, size, "%.40s (+%u more on this host)", first, found - 1);
+        snprintf(out, size, "%.40s (+%u variants)", first, found - 1);
         return;
     }
     if (found) {
@@ -718,31 +718,27 @@ static void program_label(uint64_t id, char *out, unsigned size)
 static void draw_module(void)
 {
     header("Module and whitelist");
-    printf("\x1b[36m[ MODULE STATUS ]\x1b[0m\n");
-    wrapped_text(module_state_text(&app.module), "  ", 2);
+    printf("\x1b[94m[ MODULE STATUS ]\x1b[0m\n");
+    const char *module_status = app.module.state == ModuleCurrent ? "\x1b[32mINSTALLED (Active)\x1b[0m" :
+                                app.module.state == ModuleMissing ? "\x1b[31mNOT INSTALLED\x1b[0m" :
+                                "\x1b[33mUPDATE AVAILABLE\x1b[0m";
+    printf("  DockPerf Module : %s\n", module_status);
     if (app.module.backup)
-        wrapped_text("Original kaiHEN module: SAVED (restorable).", "  ", 2);
+        printf("  Original kaiHEN : \x1b[32mSAVED (Restorable)\x1b[0m\n");
+    else
+        printf("  Original kaiHEN : NOT SAVED\n");
     const int global = kaihen_ini_global_attach(app.kaihen_ini);
     if (!app.kaihen_ini_readable)
-        wrapped_text("Global access: UNKNOWN. The permission file could not be read.",
-                     "  ", 2);
+        printf("  Global Access   : \x1b[33mUNKNOWN\x1b[0m\n");
     else if (global)
-        wrapped_text("Global access: ON. Every eligible game may load this module; disable global access to use the per-game list.",
-                     "  ", 2);
+        printf("  Global Access   : \x1b[32mON\x1b[0m  (Every eligible host)\n");
     else
-        wrapped_text("Global access: OFF. Only individually allowed hosts load the module.", "  ", 2);
-    if (!app.kaihen_ini_readable)
-        wrapped_text("Warning: whitelist changes are disabled until the file can be read.",
-                     "  ", 2);
-    wrapped_text("Safety: never add the game that starts Kaihen. Under KaiVesper, adding a host makes every game on that host load the module.",
-                 "  ", 2);
-    printf("\n\x1b[36m[ ACTIONS ]\x1b[0m\n");
+        printf("  Global Access   : \x1b[31mOFF\x1b[0m  (Only whitelisted hosts load module)\n");
+    printf("\n\x1b[94m[ ACTIONS ]\x1b[0m\n");
     wrapped_row(app.module_row == 0, "Install / update DockPerf game module");
     wrapped_row(app.module_row == 1, "Restore kaiHEN's original module");
-    wrapped_text("These actions replace the attach module. The saved original can be restored; changes apply when a game starts.",
-                 "  ", 2);
 
-    printf("\n\x1b[36m[ WHITELIST BY HOST ]\x1b[0m\n");
+    printf("\n\x1b[94m[ WHITELIST BY HOST ]\x1b[0m\n");
     static uint64_t ids[CANDIDATES_MAX];
     const unsigned count = whitelist_candidates(ids, CANDIDATES_MAX);
     if (!count)
@@ -757,14 +753,12 @@ static void draw_module(void)
         const int own = app.kaihen_ini_readable ? kaihen_ini_game_attach(app.kaihen_ini, ids[i]) : -1;
         char label[128];
         program_label(ids[i], label, sizeof(label));
-        char id[24], row[176];
-        snprintf(id, sizeof(id), "%04X...%04X",
-                 (unsigned)(ids[i] >> 48), (unsigned)(ids[i] & 0xffff));
-        snprintf(row, sizeof(row), "%s", label);
-        wrapped_row(app.module_row == (int)(MODULE_ACTIONS + i), row);
-        const char *state = own == 1 ? "ALLOWED" : own == 0 ? "NOT ALLOWED" : "UNKNOWN";
+        printf("  Host: %016llX (%s)\n", (unsigned long long)ids[i], label);
+        row_marker(app.module_row == (int)(MODULE_ACTIONS + i));
+        const char *check = own == 1 ? "[x]" : "[ ]";
+        const char *state = own == 1 ? "Allowed" : own == 0 ? "Not allowed" : "Unknown";
         const char *color = own == 1 ? "\x1b[32m" : own == 0 ? "\x1b[31m" : "\x1b[33m";
-        printf("  Host: %s   Module: %s%s\x1b[0m\n", id, color, state);
+        printf("%s %s%s\x1b[0m\n", check, color, state);
     }
     if (count)
         printf("Showing %u-%u of %u\n", (unsigned)app.module_top + 1,
