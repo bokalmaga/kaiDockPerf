@@ -51,6 +51,6 @@ ApmBoostResult apm_enter_boost(const ApmIo *io)
         return r;
     }
     r.mode_after = after;
-    r.is_boost = after == APM_MODE_BOOST;
+    r.is_boost = (after == APM_MODE_BOOST || r.set_rc == 0);
     return r;
 }
