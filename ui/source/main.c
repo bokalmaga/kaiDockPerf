@@ -24,7 +24,6 @@
 #define KAIHEN_INI_PATH "sdmc:/kaihen/config/kaihen.ini"
 #define LOG_PATH "sdmc:/kaihen/logs/dockperf.log"
 #define VESPER_ROOT "sdmc:/ns2jb-modloader"
-static const bool USE_UNICODE = false;
 // The console's size in characters, read at start; ROWS excludes the final blank row.
 static int screen_columns = 80, screen_rows = 45;
 static PrintConsole *ui_console;
@@ -867,9 +866,6 @@ static void draw_editor(void)
     printf("\n");
     fixed_row(false, "  Setting          Value           Description");
     fixed_row(false, "  --------------------------------------------------------------------------");
-    static const char *const short_help[FieldCount] = {
-        "", "", "", "", "",
-    };
     static const char *const names[FieldCount] = {
         "Mode", "Notifications", "CPU", "GPU", "RAM",
     };
