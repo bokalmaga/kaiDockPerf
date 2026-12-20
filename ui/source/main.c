@@ -613,6 +613,29 @@ static void draw_menu(void)
     footer(menu_footer);
 }
 
+static void kv_row(const char *key, const char *val, UiColor val_col)
+{
+    char row[512];
+    row[0] = '\0';
+    const int width = 76;
+    int klen = (int)visible_length(key);
+    int vlen = (int)visible_length(val);
+    int pad = width - 2 - klen - vlen;
+    if (pad < 2)
+        pad = 2;
+    char spaces[80];
+    if (pad >= (int)sizeof(spaces))
+        pad = (int)sizeof(spaces) - 1;
+    memset(spaces, ' ', (size_t)pad);
+    spaces[pad] = '\0';
+
+    ui_append_colored(row, sizeof(row), "  ", COL_LABEL);
+    ui_append_colored(row, sizeof(row), key, COL_LABEL);
+    ui_append_colored(row, sizeof(row), spaces, COL_LABEL);
+    ui_append_colored(row, sizeof(row), val, val_col);
+    fixed_row(false, row);
+}
+
 static void draw_status(void)
 {
     header(ui_str(S_SCREEN_STATUS));
@@ -638,12 +661,11 @@ static void draw_status(void)
         games_label(&app.games[pill_game], game_label, sizeof(game_label));
     char pill[512];
     pill[0] = '\0';
-    ui_append_colored(pill, sizeof(pill), "Boost: ", COL_LABEL);
+    ui_append_colored(pill, sizeof(pill), "  Boost: ", COL_LABEL);
     ui_append_colored(pill, sizeof(pill),
                       s.flags & DockPerfStatus_Holding ? "ON" : "Paused",
                       s.flags & DockPerfStatus_Holding ? COL_GOOD : COL_WARN);
-    ui_append_colored(pill, sizeof(pill), "   ", COL_NEUTRAL);
-    ui_append_colored(pill, sizeof(pill), "Temp: ", COL_LABEL);
+    ui_append_colored(pill, sizeof(pill), "      Temp: ", COL_LABEL);
     char temp_text[64];
     snprintf(temp_text, sizeof(temp_text), "%d C ",
              s.soc_mc == INT32_MIN ? 0 : s.soc_mc / 1000);
@@ -651,64 +673,46 @@ static void draw_status(void)
     const char *temp_state = s.soc_mc == INT32_MIN ? "Unknown" :
                              s.soc_mc / 1000 >= s.soc_limit_mc / 1000 ? "Too hot" :
                              s.soc_mc / 1000 >= s.soc_limit_mc / 1000 - 10 ? "Warm" : "Safe";
-    UiColor temp_role = s.soc_mc == INT32_MIN ? COL_NEUTRAL :
+    UiColor temp_role = s.soc_mc == INT32_MIN ? COL_LABEL :
                         s.soc_mc / 1000 >= s.soc_limit_mc / 1000 ? COL_BAD :
                         s.soc_mc / 1000 >= s.soc_limit_mc / 1000 - 10 ? COL_WARN : COL_GOOD;
     ui_append_colored(pill, sizeof(pill), temp_state, temp_role);
-    ui_append_colored(pill, sizeof(pill), "   ", COL_NEUTRAL);
-    ui_append_colored(pill, sizeof(pill), "Game: ", COL_LABEL);
-    ui_append_colored(pill, sizeof(pill), game_label, COL_LABEL);
+    ui_append_colored(pill, sizeof(pill), "      Game: ", COL_LABEL);
+    ui_append_colored(pill, sizeof(pill), game_label, COL_TITLE);
     fixed_row(false, pill);
 
-    printf("\n");
+    fixed_row(false, "");
     char sec[128];
     sec[0] = '\0';
     ui_append_colored(sec, sizeof(sec), "// SYSTEM", COL_TITLE);
     fixed_row(false, sec);
 
-    char row[256];
-    row[0] = '\0';
-    ui_append_colored(row, sizeof(row), "  Power         ", COL_LABEL);
-    ui_append_colored(row, sizeof(row), ": ", COL_ACCENT);
-    ui_append_colored(row, sizeof(row),
-                      s.flags & DockPerfStatus_Plugged ? "Plugged in" : "On battery",
-                      s.flags & DockPerfStatus_Plugged ? COL_GOOD : COL_WARN);
-    fixed_row(false, row);
+    kv_row("Power",
+           s.flags & DockPerfStatus_Plugged ? "Plugged in" : "On battery",
+           s.flags & DockPerfStatus_Plugged ? COL_GOOD : COL_WARN);
 
-    row[0] = '\0';
-    ui_append_colored(row, sizeof(row), "  Temperature   ", COL_LABEL);
-    ui_append_colored(row, sizeof(row), ": ", COL_ACCENT);
     if (s.soc_mc != INT32_MIN) {
         char t_buf[64];
         snprintf(t_buf, sizeof(t_buf), "%.1f C / %.1f C limit (%s)",
                  s.soc_mc / 1000.0f, s.soc_limit_mc / 1000.0f, temp_state);
-        ui_append_colored(row, sizeof(row), t_buf, temp_role);
+        kv_row("Temperature", t_buf, temp_role);
     } else {
-        ui_append_colored(row, sizeof(row), "Unknown", COL_NEUTRAL);
+        kv_row("Temperature", "Unknown", COL_LABEL);
     }
-    fixed_row(false, row);
 
-    row[0] = '\0';
-    ui_append_colored(row, sizeof(row), "  Boost         ", COL_LABEL);
-    ui_append_colored(row, sizeof(row), ": ", COL_ACCENT);
-    ui_append_colored(row, sizeof(row),
-                      s.flags & DockPerfStatus_Holding ? "ON" : "Paused",
-                      s.flags & DockPerfStatus_Holding ? COL_GOOD : COL_WARN);
-    fixed_row(false, row);
+    kv_row("Boost",
+           s.flags & DockPerfStatus_Holding ? "ON" : "Paused",
+           s.flags & DockPerfStatus_Holding ? COL_GOOD : COL_WARN);
 
     const bool hold_active = (s.flags & DockPerfStatus_Holding) != 0;
-    row[0] = '\0';
-    ui_append_colored(row, sizeof(row), "  Game support  ", COL_LABEL);
-    ui_append_colored(row, sizeof(row), ": ", COL_ACCENT);
     if (s.flags & DockPerfStatus_Module)
-        ui_append_colored(row, sizeof(row), "Active", COL_GOOD);
+        kv_row("Game support", "Active", COL_GOOD);
     else if (hold_active)
-        ui_append_colored(row, sizeof(row), "Inactive", COL_BAD);
+        kv_row("Game support", "Inactive", COL_BAD);
     else
-        ui_append_colored(row, sizeof(row), "Not active (menu took over)", COL_BAD);
-    fixed_row(false, row);
+        kv_row("Game support", "Not active (menu took over)", COL_BAD);
 
-    printf("\n");
+    fixed_row(false, "");
     sec[0] = '\0';
     ui_append_colored(sec, sizeof(sec), "// FOREGROUND GAME", COL_TITLE);
     fixed_row(false, sec);
@@ -721,42 +725,18 @@ static void draw_status(void)
     if (game >= 0)
         games_label(&app.games[game], label, sizeof(label));
 
-    row[0] = '\0';
-    ui_append_colored(row, sizeof(row), "  Title         ", COL_LABEL);
-    ui_append_colored(row, sizeof(row), ": ", COL_ACCENT);
-    ui_append_colored(row, sizeof(row), label, COL_LABEL);
-    fixed_row(false, row);
+    kv_row("Title", label, COL_TITLE);
+    kv_row("Program ID", pid, COL_LABEL);
+    kv_row("Build ID", id, COL_LABEL);
+    kv_row("Preset",
+           s.mode == DockPerfMode_Docked ? "Default -> Docked" :
+           s.mode == DockPerfMode_System ? "Default -> system" : "Default -> Handheld",
+           s.mode == DockPerfMode_System ? COL_WARN : COL_LABEL);
+    kv_row("Game sees",
+           hold_active ? "Docked, Boosted" : "Handheld (system reset)",
+           hold_active ? COL_GOOD : COL_BAD);
 
-    row[0] = '\0';
-    ui_append_colored(row, sizeof(row), "  Program ID    ", COL_LABEL);
-    ui_append_colored(row, sizeof(row), ": ", COL_ACCENT);
-    ui_append_colored(row, sizeof(row), pid, COL_LABEL);
-    fixed_row(false, row);
-
-    row[0] = '\0';
-    ui_append_colored(row, sizeof(row), "  Build ID      ", COL_LABEL);
-    ui_append_colored(row, sizeof(row), ": ", COL_ACCENT);
-    ui_append_colored(row, sizeof(row), id, COL_LABEL);
-    fixed_row(false, row);
-
-    row[0] = '\0';
-    ui_append_colored(row, sizeof(row), "  Preset        ", COL_LABEL);
-    ui_append_colored(row, sizeof(row), ": ", COL_ACCENT);
-    ui_append_colored(row, sizeof(row),
-                      s.mode == DockPerfMode_Docked ? "Default -> Docked" :
-                      s.mode == DockPerfMode_System ? "Default -> system" : "Default -> Handheld",
-                      s.mode == DockPerfMode_System ? COL_WARN : COL_LABEL);
-    fixed_row(false, row);
-
-    row[0] = '\0';
-    ui_append_colored(row, sizeof(row), "  Game sees     ", COL_LABEL);
-    ui_append_colored(row, sizeof(row), ": ", COL_ACCENT);
-    ui_append_colored(row, sizeof(row),
-                      hold_active ? "Docked, Boosted" : "Handheld (system reset)",
-                      hold_active ? COL_GOOD : COL_BAD);
-    fixed_row(false, row);
-
-    printf("\n");
+    fixed_row(false, "");
     sec[0] = '\0';
     ui_append_colored(sec, sizeof(sec), "// CLOCKS", COL_TITLE);
     fixed_row(false, sec);
@@ -771,9 +751,10 @@ static void draw_status(void)
     rates_format(requested.gpu_hz, gpu_req, sizeof(gpu_req));
     rates_format(requested.mem_hz, mem_req, sizeof(mem_req));
 
-    char header_clock[128];
+    char header_clock[256];
     header_clock[0] = '\0';
-    ui_append_colored(header_clock, sizeof(header_clock), "  Domain    Now           Target        Result", COL_TITLE);
+    ui_append_colored(header_clock, sizeof(header_clock),
+                      "  Domain             Now                   Target                Result", COL_TITLE);
     fixed_row(false, header_clock);
 
     const struct { const char *domain; const char *now; const char *target; unsigned now_hz; unsigned target_hz; } clock_rows[] = {
@@ -784,49 +765,48 @@ static void draw_status(void)
     for (unsigned i = 0; i < 3; i++) {
         const char *result = i == 0 ? (hold_active ? "ON" : "Normal") :
                              clock_status(hold_active, clock_rows[i].now_hz, clock_rows[i].target_hz);
-        UiColor now_role = strcmp(result, "ON") == 0 ? COL_GOOD :
+        const bool is_locked = strcmp(result, "ON") == 0 || strcmp(result, ui_str(S_CLOCK_ON)) == 0;
+        UiColor now_role = is_locked ? COL_GOOD :
                            strcmp(result, "Paused") == 0 ? COL_WARN :
                            strcmp(result, "Reset by system") == 0 ? COL_BAD : COL_LABEL;
-        UiColor result_role = now_role == COL_GOOD ? COL_GOOD :
-                              now_role == COL_WARN ? COL_WARN :
-                              now_role == COL_BAD ? COL_BAD : COL_LABEL;
-        printf("  ");
-        char padded[32];
-        snprintf(padded, sizeof(padded), "%-10s", clock_rows[i].domain);
-        ui_put_colored(padded, COL_LABEL);
-        snprintf(padded, sizeof(padded), "%-14s", clock_rows[i].now);
-        ui_put_colored(padded, now_role);
-        snprintf(padded, sizeof(padded), "%-14s",
-                 strcmp(clock_rows[i].target, "system") == 0 ? "system" : clock_rows[i].target);
-        ui_put_colored(padded, strcmp(clock_rows[i].target, "system") == 0 ? COL_NEUTRAL : COL_LABEL);
-        ui_put_colored(result, result_role);
-        putchar('\n');
+        char c_row[256], col1[32], col2[32], col3[32];
+        c_row[0] = '\0';
+        snprintf(col1, sizeof(col1), "  %-19s", clock_rows[i].domain);
+        snprintf(col2, sizeof(col2), "%-22s", clock_rows[i].now);
+        snprintf(col3, sizeof(col3), "%-22s", clock_rows[i].target);
+        ui_append_colored(c_row, sizeof(c_row), col1, COL_LABEL);
+        ui_append_colored(c_row, sizeof(c_row), col2, now_role);
+        ui_append_colored(c_row, sizeof(c_row), col3, COL_LABEL);
+        ui_append_colored(c_row, sizeof(c_row), result, now_role);
+        fixed_row(false, c_row);
     }
 
-    printf("\n");
+    fixed_row(false, "");
     if (hold_active) {
         char hold[128];
         hold[0] = '\0';
-        ui_append_colored(hold, sizeof(hold), "[ HOLD ACTIVE ] Boost is on.", COL_GOOD);
+        ui_append_colored(hold, sizeof(hold), "  [ HOLD ACTIVE ] Boost is on.", COL_GOOD);
         fixed_row(false, hold);
     } else {
         char paused[256];
         paused[0] = '\0';
         ui_append_colored(paused, sizeof(paused),
-                          "[ BOOST PAUSED ] Menu is open - boost resumes when you return.", COL_WARN);
+                          "  [ BOOST PAUSED ] Menu is open - boost resumes when you return.", COL_WARN);
         fixed_row(false, paused);
     }
     if (s.flags & DockPerfStatus_Hot) {
         char hot[256];
         hot[0] = '\0';
         ui_append_colored(hot, sizeof(hot),
-                          "[ ! ] Temperature safety cutoff active. Clocks released.", COL_WARN);
+                          "  [ ! ] Temperature safety cutoff active. Clocks released.", COL_WARN);
         fixed_row(false, hot);
     }
     fixed_row(false, "");
-    fixed_rowf(false, "%s; %u lines lost",
+    fixed_rowf(false, "  %s; %u lines lost",
                log.enabled ? ui_str(S_LOG_ON) : ui_str(S_LOG_OFF), (unsigned)log.lost);
-        footer("B back   (status refreshes every second)");
+    footer("B back   (status refreshes every second)");
+}
+
 }
 
 static int game_groups(GameEntry *grouped);
