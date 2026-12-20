@@ -2,40 +2,31 @@
 #include <stdio.h>
 #include <string.h>
 
+static const char *role_code(UiColor role)
+{
+    switch (role) {
+        case COL_TITLE: return "\x1b[36;1m";
+        case COL_LABEL: return "\x1b[37m";
+        case COL_GOOD: return "\x1b[32;1m";
+        case COL_WARN: return "\x1b[33;1m";
+        case COL_BAD: return "\x1b[31;1m";
+        case COL_NEUTRAL: return "\x1b[90m";
+        case COL_ACCENT: return "\x1b[96m";
+        case COL_HIGHLIGHT: return "\x1b[7;1m";
+        default: return "\x1b[0m";
+    }
+}
+
 void ui_put_colored(const char *text, UiColor role)
 {
-    const char *code;
-    switch (role) {
-        case COL_TITLE: code = "\x1b[36m"; break;
-        case COL_LABEL: code = "\x1b[37m"; break;
-        case COL_GOOD: code = "\x1b[32m"; break;
-        case COL_WARN: code = "\x1b[33m"; break;
-        case COL_BAD: code = "\x1b[31m"; break;
-        case COL_NEUTRAL: code = "\x1b[90m"; break;
-        case COL_ACCENT: code = "\x1b[94m"; break;
-        case COL_HIGHLIGHT: code = "\x1b[7m"; break;
-        default: code = "\x1b[0m"; break;
-    }
-    printf("%s%s\x1b[37m", code, text);
+    printf("%s%s\x1b[0m\x1b[37m", role_code(role), text);
 }
 
 void ui_append_colored(char *out, unsigned size, const char *text, UiColor role)
 {
-    char *code;
-    switch (role) {
-        case COL_TITLE: code = "\x1b[36m"; break;
-        case COL_LABEL: code = "\x1b[37m"; break;
-        case COL_GOOD: code = "\x1b[32m"; break;
-        case COL_WARN: code = "\x1b[33m"; break;
-        case COL_BAD: code = "\x1b[31m"; break;
-        case COL_NEUTRAL: code = "\x1b[90m"; break;
-        case COL_ACCENT: code = "\x1b[94m"; break;
-        case COL_HIGHLIGHT: code = "\x1b[7m"; break;
-        default: code = "\x1b[0m"; break;
-    }
     unsigned used = (unsigned)strlen(out);
     if (used < size)
-        snprintf(out + used, size - used, "%s%s\x1b[37m", code, text);
+        snprintf(out + used, size - used, "%s%s\x1b[0m\x1b[37m", role_code(role), text);
 }
 
 const char *ui_str(UiStr id)
@@ -50,26 +41,26 @@ const char *ui_str(UiStr id)
         case S_SCREEN_LOG: return "Activity log";
         case S_STATUS_CONNECTED: return "Status: connected";
         case S_STATUS_DISCONNECTED: return "Status: not connected";
-        case S_BOOST_BADGE_ON: return "Boost ON";
-        case S_BOOST_BADGE_OFF: return "Boost OFF";
-        case S_UI_MODE_BANNER: return "Boost paused (menu is open)";
+        case S_BOOST_BADGE_ON: return "Clock Lock: Active";
+        case S_BOOST_BADGE_OFF: return "Clock Lock: Off";
+        case S_UI_MODE_BANNER: return "Clock Lock: Menu Paused";
         case S_SECTION_SYSTEM: return "System";
         case S_SECTION_GAME: return "Game";
         case S_SECTION_CLOCKS: return "Clocks";
         case S_POWER_PLUGGED: return "Power: Plugged in";
         case S_POWER_BATTERY: return "Power: On battery";
         case S_TEMP_LABEL: return "Temp";
-        case S_TEMP_SAFE: return "Safe";
-        case S_TEMP_WARM: return "Warm";
-        case S_TEMP_TOO_HOT: return "Too hot";
-        case S_BOOST_LABEL: return "Boost";
-        case S_BOOST_ON: return "ON";
-        case S_BOOST_PAUSED: return "Paused (menu is open)";
-        case S_BOOST_FAILED: return "Failed (system reset)";
-        case S_SUPPORT_LABEL: return "Game support";
-        case S_SUPPORT_ACTIVE: return "Active";
-        case S_SUPPORT_INACTIVE: return "Inactive";
-        case S_SUPPORT_NOT_ACTIVE: return "Not active (menu took over)";
+        case S_TEMP_SAFE: return "Below Limit";
+        case S_TEMP_WARM: return "Near Limit";
+        case S_TEMP_TOO_HOT: return "Throttle";
+        case S_BOOST_LABEL: return "Clock Lock";
+        case S_BOOST_ON: return "Active";
+        case S_BOOST_PAUSED: return "Menu Paused";
+        case S_BOOST_FAILED: return "Overridden";
+        case S_SUPPORT_LABEL: return "Game Hook";
+        case S_SUPPORT_ACTIVE: return "Attached";
+        case S_SUPPORT_INACTIVE: return "Not Attached";
+        case S_SUPPORT_NOT_ACTIVE: return "Not Attached (menu open)";
         case S_GAME_TITLE: return "Title";
         case S_GAME_PROGRAM_ID: return "Program ID";
         case S_GAME_BUILD_ID: return "Build ID";
@@ -82,11 +73,11 @@ const char *ui_str(UiStr id)
         case S_COL_DOMAIN: return "Domain";
         case S_COL_NOW: return "Now";
         case S_COL_TARGET: return "Target";
-        case S_COL_RESULT: return "Result";
-        case S_CLOCK_NORMAL: return "Normal";
-        case S_CLOCK_ON: return "ON";
-        case S_CLOCK_PAUSED: return "Paused";
-        case S_CLOCK_RESET: return "Reset by system";
+        case S_COL_RESULT: return "Status";
+        case S_CLOCK_NORMAL: return "System Auto";
+        case S_CLOCK_ON: return "Locked";
+        case S_CLOCK_PAUSED: return "Menu Paused";
+        case S_CLOCK_RESET: return "Overridden";
         case S_SETTINGS_WARN: return "Boost is experimental - watch the temperature.";
         case S_SETTINGS_COL_SETTING: return "Setting";
         case S_SETTINGS_COL_VALUE: return "Value";
