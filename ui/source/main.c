@@ -727,7 +727,8 @@ static void draw_games(void)
         const GameEntry *entry = &grouped[i];
         char label[256];
         if (entry->extra_builds)
-            snprintf(label, sizeof(label), "%s (+%d builds)", entry->title, entry->extra_builds);
+            snprintf(label, sizeof(label), "%s (+%d build%s)", entry->title, entry->extra_builds,
+                     entry->extra_builds == 1 ? "" : "s");
         else
             snprintf(label, sizeof(label), "%s", entry->title);
         fixed_row(app.game_row == i, label);
