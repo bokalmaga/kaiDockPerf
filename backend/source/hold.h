@@ -37,6 +37,8 @@ typedef struct {
     uint32_t want_hz;    // the rate held, 0 when this clock is left to the system
     uint32_t base_hz;    // the rate read before the hold
     uint32_t applied_hz; // the rate read back after our write; 0 when nothing is ours
+    uint32_t retry_count;
+    uint64_t retry_at_ms;
 } ClockOverride;
 
 typedef struct {
@@ -49,6 +51,7 @@ typedef struct {
     uint64_t stable_since_ms;
     ClockOverride clock[ClockCount];
     uint32_t reapplied;
+    bool gpu_override_warned;
 } HoldState;
 
 typedef struct {
@@ -60,6 +63,9 @@ typedef struct {
     int32_t limit_mc, resume_mc;
     uint64_t pid;
     uint64_t elapsed_ms;
+    bool force_gpu_lock;
+    uint32_t gpu_lock_retry_ms;
+    uint32_t gpu_lock_max_retries;
 } HoldInput;
 
 extern const char *const clock_names[ClockCount];

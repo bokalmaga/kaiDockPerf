@@ -43,6 +43,8 @@ static void test_config(void)
     config_defaults(&config);
     assert(config.defaults.mode == DockPerfMode_System && config.global.enabled && config.global.log);
     assert(config.global.log_quiet == 1 && config.global.log_heartbeat_ms == 30000u);
+    assert(config.global.force_gpu_lock == 1 && config.global.gpu_lock_retry_ms == 200u &&
+           config.global.gpu_lock_max_retries == 5u);
     assert(config.defaults.gpu_hz == GPU_MAX_HZ && config.defaults.mem_hz == MEM_MAX_HZ && !config.defaults.cpu_hz);
     assert(config.test.hook == HookSpoof && config.test.spoof_op && config.test.inject && !config.test.poll);
 

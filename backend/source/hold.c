@@ -118,12 +118,34 @@ bool hold_release(FILE *log, const ClockIo *io, HoldState *hold, bool docked, co
 // While holding, put a clock back when the system has returned it to the rate it had before the
 // hold (HOME Menu, sleep and the like). Another reading, such as a boost, is the system's choice.
 static bool keep_clock(FILE *log, const ClockIo *io, int clock, ClockOverride *override, uint32_t now_hz,
-                       uint32_t *reapplied)
+                       uint32_t *reapplied, bool force_gpu_lock, uint32_t retry_ms,
+                       uint32_t max_retries, uint64_t elapsed_ms)
 {
     if (!override->want_hz || now_hz == override->want_hz)
         return true;
-    if (now_hz != override->base_hz) {
+    if (now_hz != override->base_hz && !(force_gpu_lock && clock == ClockGpu)) {
         fprintf(log, " %s_system_hz=%" PRIu32, clock_names[clock], now_hz);
+        return true;
+    }
+    if (force_gpu_lock && clock == ClockGpu) {
+        if (!override->retry_count) {
+            override->retry_at_ms = elapsed_ms;
+        } else if (elapsed_ms < override->retry_at_ms) {
+            return true;
+        }
+        if (override->retry_count >= max_retries) {
+            fprintf(log, " [WARN] GPU overridden by system gpu_system_hz=%" PRIu32
+                    " gpu_max_retries=%" PRIu32, now_hz, max_retries);
+            return false;
+        }
+        override->retry_count++;
+        override->retry_at_ms = elapsed_ms + retry_ms;
+        fprintf(log, " [WARN] GPU overridden by system gpu_system_hz=%" PRIu32 " gpu_retry=%" PRIu32,
+                now_hz, override->retry_count);
+        (*reapplied)++;
+        const bool ok = apply_clock(log, io, clock, override, override->want_hz, "reapply");
+        if (!ok)
+            return false;
         return true;
     }
     (*reapplied)++;
@@ -209,7 +231,9 @@ bool hold_run(FILE *log, const ClockIo *io, const RateTable rates[ClockCount], H
             const uint32_t before = hold->reapplied;
             bool ok = true;
             for (int i = 0; i < ClockCount && ok; i++)
-                ok = keep_clock(log, io, i, &hold->clock[i], input->now[i], &hold->reapplied);
+                ok = keep_clock(log, io, i, &hold->clock[i], input->now[i], &hold->reapplied,
+                                input->force_gpu_lock, input->gpu_lock_retry_ms,
+                                input->gpu_lock_max_retries, input->elapsed_ms);
             for (int i = 0; i < ClockCount; i++) {
                 if (hold->clock[i].want_hz && input->now[i] != hold->clock[i].want_hz)
                     event = true;
