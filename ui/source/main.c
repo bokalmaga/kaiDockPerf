@@ -901,6 +901,56 @@ static int game_groups(GameEntry *grouped)
     }
     return ui_group_games(grouped, count);
 }
+static bool delete_seen_build(const uint8_t *build_id)
+{
+    char target_hex[DOCKPERF_BUILD_ID_SIZE * 2 + 1];
+    hex(build_id, DOCKPERF_BUILD_ID_SIZE, target_hex);
+    char section[80];
+    snprintf(section, sizeof(section), "[build.%s]", target_hex);
+
+    char *ini = read_text(SEEN_PATH);
+    if (!ini)
+        return false;
+    const size_t len = strlen(ini);
+    char *out = malloc(len + 1);
+    if (!out) {
+        free(ini);
+        return false;
+    }
+
+    size_t used = 0;
+    bool skip = false;
+    const char *p = ini;
+    while (*p) {
+        const char *eol = strchr(p, '\n');
+        size_t line_len = eol ? (size_t)(eol - p + 1) : strlen(p);
+        char line[256];
+        size_t copy_len = line_len < sizeof(line) - 1 ? line_len : sizeof(line) - 1;
+        memcpy(line, p, copy_len);
+        line[copy_len] = '\0';
+        while (copy_len > 0 && (line[copy_len - 1] == '\n' || line[copy_len - 1] == '\r' || line[copy_len - 1] == ' '))
+            line[--copy_len] = '\0';
+
+        if (line[0] == '[')
+            skip = strcasecmp(line, section) == 0;
+        if (!skip) {
+            memcpy(out + used, p, line_len);
+            used += line_len;
+        }
+        p += line_len;
+    }
+    out[used] = '\0';
+    const bool ok = write_text(SEEN_PATH, out);
+    free(out);
+    free(ini);
+    if (ok) {
+        DockPerfKey key = { .kind = DockPerfKey_Build };
+        memcpy(key.key, build_id, DOCKPERF_BUILD_ID_SIZE);
+        client_delete_profile(&app.client, &key);
+        reload();
+    }
+    return ok;
+}
 
 static void draw_builds(void)
 {
@@ -936,7 +986,7 @@ static void draw_builds(void)
     fixed_rowf(false, "Showing %d-%d of %d builds",
                count ? app.build_top + 1 : 0,
                count < app.build_top + visible ? count : app.build_top + visible, count);
-    footer("Up/Down select build   A edit   B back");
+        footer("Up/Down move   A edit   X delete   B back");
 }
 
 static void draw_editor(void)
