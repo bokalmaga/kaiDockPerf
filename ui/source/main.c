@@ -690,9 +690,13 @@ static void draw_status(void)
                clock_status(hold_active, s.gpu_hz, requested.gpu_hz));
     fixed_rowf(false, "  Memory     %-15s %-15s %s", mem, mem_req,
                clock_status(hold_active, s.mem_hz, requested.mem_hz));
-    fixed_row(false, "\x1b[33m[ UI MODE ]\x1b[0m Clock hold is released while this UI is in foreground.");
+    if (hold_active)
+        fixed_row(false, "\x1b[32m[ HOLD ACTIVE ] Clock hold is applied.\x1b[0m");
+    else
+        fixed_row(false, "\x1b[33m[ UI MODE ]\x1b[0m Clock hold is released while this UI is in foreground.");
     if (s.flags & DockPerfStatus_Hot)
         fixed_row(false, "\x1b[33m[ ! ] Temperature safety cutoff active. Clocks released.\x1b[0m");
+    fixed_row(false, "");
     fixed_rowf(false, "Log: %s; %u lines lost", log.enabled ? "on" : "off", (unsigned)log.lost);
     footer("B back   (status refreshes every second)");
 }
