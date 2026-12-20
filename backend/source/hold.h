@@ -14,10 +14,10 @@ enum { MaxRates = 32 };
 // PcvClockRatesListType.
 enum { RatesInvalid = 0, RatesDiscrete = 1, RatesRange = 2 };
 
-// Plugged handheld reads GPU 561 MHz once the launch boost (306 MHz) is over.
+// Plugged handheld reads GPU at or below 561 MHz once the launch boost is over.
 #define HANDHELD_GPU_HZ 561000000u
-// The first hold of a launch waits this long at 561 MHz, so that the launch boost is over. Later
-// ones (back from HOME or sleep, plugged in again) start at once: the game is already told docked.
+// The first hold of a launch waits this long at handheld clocks, so that the launch boost is over.
+// Later ones (back from HOME or sleep, plugged in again) start at once: the game is already told docked.
 #define HOLD_STABLE_MS 3000u
 
 typedef struct {
@@ -79,4 +79,4 @@ bool hold_active(const HoldState *hold);
 bool hold_run(FILE *log, const ClockIo *io, const ApmIo *apm_io, const RateTable rates[ClockCount], HoldState *hold,
               const HoldInput *input);
 // Gives every clock back now (DockPerf turned off, shutdown). False when a restore must be retried.
-bool hold_release(FILE *log, const ClockIo *io, HoldState *hold, bool docked, const char *reason);
+bool hold_release(FILE *log, const ClockIo *io, const ApmIo *apm_io, HoldState *hold, bool docked, const char *reason);
