@@ -844,8 +844,7 @@ save_seen(&seen);
 last_pid = pid;
 }
 memset(line_buffer, 0, sizeof(line_buffer));
-FILE *line = fmemopen(line_buffer, sizeof(line_
-buffer) - 1, "w");
+FILE *line = fmemopen(line_buffer, sizeof(line_buffer) - 1, "w");
 FILE *out = line ? line : log;
 fprintf(out, "t_ms=%" PRIu64 " gap_ms=%" PRIu64, (uint64_t)elapsed_ms, (uint64_t)(elapsed_ms - previous_ms));
 if (pid)
