@@ -826,9 +826,13 @@ static void draw_status(void)
     fixed_row(false, "");
     fixed_rowf(false, "%s; %u lines lost",
                log.enabled ? ui_str(S_LOG_ON) : ui_str(S_LOG_OFF), (unsigned)log.lost);
-    footer("B back   (status refreshes every second)");
+        footer("B back   (status refreshes every second)");
+}
+
+static int game_groups(GameEntry *grouped);
 
 static void draw_games(void)
+
 {
     header(ui_str(S_SCREEN_GAMES));
     if (!app.game_count) {
@@ -843,7 +847,7 @@ static void draw_games(void)
     if (app.game_row < app.game_top)
         app.game_top = app.game_row;
     if (app.game_row >= app.game_top + visible)
-        app.game_toppp.game_row - visible + 1;
+                app.game_top = app.game_row - visible + 1;
     for (int i = app.game_top; i < grouped_count && i < app.game_top + visible; i++) {
         const GameEntry *entry = &grouped[i];
         char label[256];
