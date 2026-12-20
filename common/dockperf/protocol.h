@@ -76,7 +76,8 @@ typedef struct {
     uint32_t soc_limit_c, soc_resume_c;
     uint32_t log_heartbeat_ms;
     uint8_t log_quiet;
-    uint8_t reserved2[3];
+    uint8_t log_file;
+    uint8_t reserved2[2];
     uint8_t force_gpu_lock;
     uint8_t reserved3[3];
     uint32_t gpu_lock_retry_ms, gpu_lock_max_retries;

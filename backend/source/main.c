@@ -699,7 +699,7 @@ static void log_config(FILE *log, const Config *config, const ConfigReport *repo
     fprintf(log,
             "t_ms=%" PRIu64 " config=%s bad_sections=%u first_bad_line=%u unknown_keys=%u from_temp=%d"
             " enabled=%u log=%u diag=%u interval_ms=%" PRIu32 " soc_limit_c=%" PRIu32 " soc_resume_c=%" PRIu32
-            " log_heartbeat_ms=%" PRIu32 " log_quiet=%u"
+            " log_heartbeat_ms=%" PRIu32 " log_quiet=%u log_file=%u"
             " force_gpu_lock=%u gpu_lock_retry_ms=%" PRIu32 " gpu_lock_max_retries=%" PRIu32
             " default_mode=%s cpu_hz=%" PRIu32 " gpu_hz=%" PRIu32 " mem_hz=%" PRIu32 " notify=%u exceptions=%u"
             " test_hook=%u test_method=%u test_spoof_op=%u test_spoof_perf=%u test_inject=%u test_poll=%u"
@@ -708,7 +708,7 @@ static void log_config(FILE *log, const Config *config, const ConfigReport *repo
             report->status > 0 ? "loaded" : report->status == 0 ? "defaults" : "unreadable_defaults",
             report->bad_sections, report->first_bad_line, report->unknown_keys, report->from_temp, g->enabled,
             g->log, g->diag, g->interval_ms, g->soc_limit_c, g->soc_resume_c,
-            g->log_heartbeat_ms, g->log_quiet, g->force_gpu_lock, g->gpu_lock_retry_ms,
+            g->log_heartbeat_ms, g->log_quiet, g->log_file, g->force_gpu_lock, g->gpu_lock_retry_ms,
             g->gpu_lock_max_retries, config_mode_name(d->mode),
             d->cpu_hz, d->gpu_hz, d->mem_hz, d->notify, config->exception_count, t->hook, t->hook_method,
             t->spoof_op, t->spoof_perf, t->inject, t->poll, t->identify_module, t->force);
@@ -787,7 +787,7 @@ static void run(LogSink *sink, Services *services)
                 shared.rates[i].valid = false;
             mutexUnlock(&shared.lock);
         }
-        logging = config.global.log;
+        logging = config.global.log && config.global.log_file;
         log = logging ? sink->stage : discard;
         if (log == discard)
             fseek(discard, 0, SEEK_SET);
@@ -994,7 +994,7 @@ static void run(LogSink *sink, Services *services)
         }
 
         mutexLock(&shared.lock);
-        const bool restarted = log_commit(sink, elapsed_ms);
+        const bool restarted = logging ? log_commit(sink, elapsed_ms) : false;
         if (restarted) {
             for (int i = 0; i < ClockCount; i++)
                 shared.rates[i].valid = false;

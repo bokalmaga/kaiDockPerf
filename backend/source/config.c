@@ -11,7 +11,7 @@ void config_defaults(Config *config)
     memset(config, 0, sizeof(*config));
     config->global = (DockPerfGlobal){
         .enabled = 1, .log = 1, .diag = 0, .interval_ms = 1000, .soc_limit_c = 75, .soc_resume_c = 65,
-        .log_heartbeat_ms = 30000, .log_quiet = 1,
+        .log_heartbeat_ms = 30000, .log_quiet = 1, .log_file = 1,
         .force_gpu_lock = 1, .gpu_lock_retry_ms = 200, .gpu_lock_max_retries = 5,
     };
     // Off until the user turns it on: installed, DockPerf changes nothing.
@@ -228,6 +228,8 @@ static bool global_key(DockPerfGlobal *global, const char *key, const char *valu
         return parse_u32(value, 1000, 3600000, &global->log_heartbeat_ms);
     if (!strcmp(key, "log_quiet"))
         return parse_flag(value, &global->log_quiet);
+    if (!strcmp(key, "log_file"))
+        return parse_flag(value, &global->log_file);
     if (!strcmp(key, "force_gpu_lock"))
         return parse_flag(value, &global->force_gpu_lock);
     if (!strcmp(key, "gpu_lock_retry_ms"))
@@ -383,10 +385,10 @@ bool config_write(FILE *file, const Config *config)
             "; DockPerf settings. The backend writes this file when the frontend changes it.\n"
             "; mode: system (DockPerf changes nothing), docked or handheld. Rates in Hz, 0 = the system's.\n"
             "[global]\nenabled = %u\nlog = %u\ndiag = %u\ninterval_ms = %u\nsoc_limit_c = %u\nsoc_resume_c = %u\n"
-            "log_heartbeat_ms = %u\nlog_quiet = %u\nforce_gpu_lock = %u\ngpu_lock_retry_ms = %u\n"
+            "log_heartbeat_ms = %u\nlog_quiet = %u\nlog_file = %u\nforce_gpu_lock = %u\ngpu_lock_retry_ms = %u\n"
             "gpu_lock_max_retries = %u\n\n",
             g->enabled, g->log, g->diag, (unsigned)g->interval_ms, (unsigned)g->soc_limit_c,
-            (unsigned)g->soc_resume_c, (unsigned)g->log_heartbeat_ms, g->log_quiet,
+            (unsigned)g->soc_resume_c, (unsigned)g->log_heartbeat_ms, g->log_quiet, g->log_file,
             g->force_gpu_lock, g->gpu_lock_retry_ms, g->gpu_lock_max_retries);
     fputs("[default]\n", file);
     write_profile_fields(file, &config->defaults);
@@ -523,7 +525,7 @@ bool config_global_valid(const DockPerfGlobal *global)
            global->soc_limit_c >= 50 && global->soc_limit_c <= 90 &&
            global->soc_resume_c >= 40 && global->soc_resume_c < global->soc_limit_c &&
            global->log_heartbeat_ms >= 1000 && global->log_heartbeat_ms <= 3600000 &&
-           global->log_quiet <= 1 && global->force_gpu_lock <= 1 &&
+           global->log_quiet <= 1 && global->log_file <= 1 && global->force_gpu_lock <= 1 &&
            global->gpu_lock_retry_ms >= 50 && global->gpu_lock_retry_ms <= 5000 &&
            global->gpu_lock_max_retries >= 1 && global->gpu_lock_max_retries <= 20;
 }

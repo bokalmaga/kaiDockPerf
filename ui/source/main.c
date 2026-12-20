@@ -48,6 +48,7 @@ typedef struct {
     int whitelist_saved;
     bool dirty;
     int row;
+    int activity_log;
 } Editor;
 
 static struct {
@@ -55,6 +56,7 @@ static struct {
     int menu_row;
     Client client;
     DockPerfProfile defaults;
+    DockPerfGlobal global;
     Game games[GAMES_MAX];
     InstalledProgram installed[INSTALLED_MAX];
     unsigned installed_count;
@@ -544,6 +546,8 @@ static void reload(void)
 {
     if (!client_get_profile(&app.client, &(DockPerfKey){ .kind = DockPerfKey_Default }, &app.defaults))
         memset(&app.defaults, 0, sizeof(app.defaults));
+    if (!client_get_global(&app.client, &app.global))
+        memset(&app.global, 0, sizeof(app.global));
     const GamesPaths paths = { .seen = SEEN_PATH, .vesper_root = VESPER_ROOT,
                                .vesper_config = "sdmc:/vesper", .kaihen_contents = "sdmc:/kaihen/contents" };
     app.game_count = games_load(&paths, app.games, GAMES_MAX);
@@ -854,6 +858,13 @@ static void draw_editor(void)
         snprintf(line, sizeof(line), "%-14s %s  %-30.30s", names[f], value_row, short_help[f]);
         fixed_row(e->row == row, line);
     }
+    if (e->is_default) {
+        char line[256];
+        snprintf(line, sizeof(line), "  %-14s < %s >", "Activity log", e->activity_log ? "on" : "off");
+        fixed_row(e->row == row, line);
+        fixed_row(false, "                Write activity log to SD card");
+        row++;
+    }
     if (!e->is_default) {
         char field_line[96];
         if (e->whitelist < 0)
@@ -1158,7 +1169,7 @@ static void draw_log(void)
     snprintf(position, sizeof(position), "Line %d of %d",
              app.log_top + 1, log_total_rows() > 0 ? log_total_rows() : 1);
     wrapped_text(position, "  ", 2);
-    footer("Up/Down scroll   X reload   B back");
+    footer("Up/Down scroll   X reload/clear   B back");
 }
 
 static void draw(void)
@@ -1191,6 +1202,7 @@ static void open_editor(int game)
     if (e->is_default) {
         e->key = (DockPerfKey){ .kind = DockPerfKey_Default };
         profile = app.defaults;
+        e->activity_log = app.global.log_file;
         for (int f = 0; f < FieldCount; f++)
             e->value[f] = profile_field(&profile, f);
     } else {
@@ -1208,7 +1220,7 @@ static void open_editor(int game)
 
 static int editor_rows(const Editor *e)
 {
-    return FieldCount + (e->is_default ? 1 : 2 + (e->exists ? 1 : 0));
+    return FieldCount + (e->is_default ? 2 : 2 + (e->exists ? 1 : 0));
 }
 
 // Cycles a field through its values: "from [default]" first for an exception, then the modes,
@@ -1290,6 +1302,16 @@ static void save_editor(void)
         say("Could not save settings (error code 0x%08X).", (unsigned)rc);
         return;
     }
+    if (e->is_default) {
+        DockPerfGlobal global = app.global;
+        global.log_file = (uint8_t)e->activity_log;
+        Result global_rc = client_set_global(&app.client, &global);
+        if (R_FAILED(global_rc)) {
+            say("Could not save Activity log (error code 0x%08X).", (unsigned)global_rc);
+            return;
+        }
+        app.global = global;
+    }
     const bool whitelist_changed = !e->is_default && e->whitelist >= 0 && e->whitelist != e->whitelist_saved;
     const bool whitelist_ok = !whitelist_changed || save_whitelist(e);
     if (whitelist_changed && whitelist_ok)
@@ -1330,7 +1352,7 @@ static void editor_input(u64 down)
     Editor *e = &app.editor;
     const int rows = editor_rows(e);
     const int whitelist_row = e->is_default ? -1 : FieldCount;
-    const int save_row = e->is_default ? FieldCount : FieldCount + 1;
+    const int save_row = e->is_default ? FieldCount + 1 : FieldCount + 1;
     if (down & HidNpadButton_AnyUp)
         e->row = (e->row + rows - 1) % rows;
     if (down & HidNpadButton_AnyDown)
@@ -1338,6 +1360,10 @@ static void editor_input(u64 down)
     const int step = down & HidNpadButton_AnyRight ? 1 : down & HidNpadButton_AnyLeft ? -1 : 0;
     if (step && e->row < FieldCount)
         change_field(e, e->row, step);
+    if (step && e->is_default && e->row == FieldCount) {
+        e->activity_log = !e->activity_log;
+        e->dirty = true;
+    }
     if (step && e->row == whitelist_row && e->whitelist >= 0) {
         e->whitelist = !e->whitelist;
         e->dirty = true;
@@ -1349,6 +1375,10 @@ static void editor_input(u64 down)
             remove_exception();
         else if (e->row < FieldCount)
             change_field(e, e->row, 1);
+        else if (e->is_default && e->row == FieldCount) {
+            e->activity_log = !e->activity_log;
+            e->dirty = true;
+        }
         else if (e->row == whitelist_row && e->whitelist >= 0) {
             e->whitelist = !e->whitelist;
             e->dirty = true;
@@ -1494,8 +1524,18 @@ static void input(u64 down)
                 app.log_top = app.log_top > 10 ? app.log_top - 10 : 0;
             if ((down & HidNpadButton_AnyDown) && app.log_top < bottom)
                 app.log_top = app.log_top + 10 < bottom ? app.log_top + 10 : bottom;
-            if (down & HidNpadButton_X)
+            if (down & HidNpadButton_X) {
+                FILE *file = fopen(LOG_PATH, "wb");
+                if (file) {
+                    fclose(file);
+                    clear_log_lines();
+                    app.log_top = 0;
+                    say("Log cleared.");
+                } else {
+                    say("Could not clear the log.");
+                }
                 load_log();
+            }
             if (down & HidNpadButton_B)
                 app.screen = ScreenMenu;
             break;

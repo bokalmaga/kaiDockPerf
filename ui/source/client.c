@@ -128,3 +128,24 @@ Result client_delete_profile(Client *client, const DockPerfKey *key)
         return ResultNoProfile;
     return save_offline(client, &next);
 }
+
+bool client_get_global(Client *client, DockPerfGlobal *out)
+{
+    if (client->state == ClientOffline) {
+        *out = client->file.global;
+        return true;
+    }
+    return R_SUCCEEDED(serviceDispatchOut(&client->backend, DockPerfCommand_GetGlobal, *out));
+}
+
+Result client_set_global(Client *client, const DockPerfGlobal *global)
+{
+    if (client->state == ClientMismatch)
+        return ResultReadOnly;
+    if (client->state == ClientOnline)
+        return serviceDispatchIn(&client->backend, DockPerfCommand_SetGlobal, *global);
+    static Config next;
+    next = client->file;
+    next.global = *global;
+    return save_offline(client, &next);
+}
