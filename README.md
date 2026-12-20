@@ -4,6 +4,32 @@ A [kaiHEN](https://github.com/ouncebrew/kaihen) plugin that gives Switch 2 games
 and quality in handheld play while the console is plugged in: it holds the docked clocks and tells
 the game it is docked. Unplug, and the game is told handheld again and the clocks go back.
 
+## In plain language
+
+DockPerf is an optional tool for a modified Switch 2. When the console is plugged in and held in
+your hands, it can let a game behave more like it does in the dock. The on-console app shows what
+is happening and lets you choose settings; you do not normally need to edit configuration files.
+The game must be closed while the app is open. Most settings take effect the next time you start a
+game; permission-list changes need a reboot and another Kaihen start.
+
+This is experimental software, not an official Nintendo or kaiHEN product. Faster settings can
+make the console hotter or unstable, and the software has only been tried on one console and one
+game. Read the safety information below before installing. If you are not comfortable with those
+risks, do not install it.
+
+## Overview
+
+**For players:** the app has pages for live status, games, settings, the game-loading module and its
+permission list, and the log. Long names and messages wrap to the screen. Game titles are shown
+when available; otherwise the app says “Unknown game.” Long identifiers are shortened for easier
+reading. Important warnings appear before the controls they apply to.
+
+**For developers:** kaiDockPerf is a kaiHEN plugin, an in-game attach module, and a text-console NRO
+frontend. The frontend edits `dockperf.ini` through plugin IPC when the backend is available,
+falls back to editing the file when it is offline, and makes `kaihen.ini` whitelist changes
+transactionally. See [docs/DESIGN.md](docs/DESIGN.md) for architecture and [docs/TESTING.md](docs/TESTING.md)
+for test procedures.
+
 **Unofficial.** Not part of kaiHEN or made by its authors, and not affiliated with or endorsed by
 the console's maker or any game's publisher.
 
@@ -122,11 +148,12 @@ installs the in-game module, edits the whitelist in `kaihen.ini` and each game's
 
 1. Start the game once, so DockPerf sees it, then close it.
 2. Open DockPerf from hbmenu. **Module and whitelist:** choose Install (kaiHEN's own module is
-   kept as `subsdk.kaihen`) and check that the page shows `[modules] attach = 0`. Then tick the
-   game with A. **Never tick the game that starts Kaihen.**
-3. **Games:** open the game, set Mode to `docked` and choose Save. Its Module row shows
-   `load (kaihen.ini)`: the same whitelist as step 2, so ticking the game in either place is
-   enough. To set every game at once, use **Default settings** instead.
+   kept as `subsdk.kaihen`) and confirm global module access is off; the page warns you if it is
+   on. Then allow the game in the list with A. **Never allow the game that starts Kaihen.**
+3. **Games:** open the game, set Mode to `docked` and choose Save. Its Game module row shows
+   whether the game is allowed to load the module; this is the same permission list as step 2, so
+   changing it in either place is enough. To set every game at once, use **Default settings**
+   instead.
 4. Reboot and run Kaihen, for `kaihen.ini` to apply.
 5. Start the game plugged in: it runs as docked. Unplug, and it goes back to handheld; plug in
    again, and it is docked again. **Status** and **Log** show whether the clocks are held.
@@ -139,7 +166,7 @@ Also shown at the bottom of each page.
 |---|---|
 | Up / Down | Move between rows; scroll on the Module and Log pages. |
 | A | Open a page or game; on a settings row, the next value; on Save or Remove, do it; on the whitelist, tick or untick a game. |
-| Left / Right | On a settings row, the previous or next value; on Log, shift the text sideways. |
+| Left / Right | On a settings row, the previous or next value. |
 | B | Back. In a settings page, changes not saved are dropped. |
 | X | On Log, read the log again. |
 | + | Exit, from any page. |
@@ -148,12 +175,12 @@ Also shown at the bottom of each page.
 
 | Page | What it does |
 |---|---|
-| Status | The backend's version and what it sees now: power, focus, clocks, SoC temperature, the hold, the module. While the app runs, the program shown is the one hbmenu runs in. |
-| Games | The games in `dockperf-seen.ini`, newest first. Names come from KaiVesper's folders by `exefs/main`'s build ID and `vesper.info`'s `title=`: a game staged for kaiHEN is found through `sdmc:/vesper/kaihen_lfs_<host ID>.cfg` and `sdmc:/kaihen/contents/<host ID>/exefs/main`, others under `sdmc:/ns2jb-modloader/contents/*/games/*/`; others take the system's title, except a KaiVesper host's program ID (its title is the host's, not the game's), which shows the program ID. |
-| A game | Its own settings, saved as `[build.<build ID>]`: mode, notify and each clock, or "default" to use `[default]`'s. Clocks offer only supported presets exposed by the frontend (CPU 1523.2 / 1702.4 MHz, GPU 1007.25 / 1389.75 MHz, memory 3200 / 3750 MHz) or `system`; high presets are experimental, not safety-tested recommendations. The Module row adds or removes the game's program ID in `kaihen.ini` (reboot and Kaihen run to apply). |
+| Status | What the backend sees now: power, focus, clocks, temperature, whether clocks are being held, and whether the game module is connected. Identifiers are shortened. While the app runs, the program shown is the one hbmenu runs in. |
+| Games | The games in `dockperf-seen.ini`, newest first. Names come from KaiVesper's folders by `exefs/main`'s build ID and `vesper.info`'s `title=`: a game staged for kaiHEN is found through `sdmc:/vesper/kaihen_lfs_<host ID>.cfg` and `sdmc:/kaihen/contents/<host ID>/exefs/main`, others under `sdmc:/ns2jb-modloader/contents/*/games/*/`; other names come from system titles when safe to use. If no game title is available, the app says “Unknown game.” |
+| A game | Its own settings, saved as `[build.<build ID>]`: mode, whether to send notifications, and each clock, or "default" to use `[default]`'s. Clocks offer only supported presets exposed by the frontend (CPU 1523.2 / 1702.4 MHz, GPU 1007.25 / 1389.75 MHz, memory 3200 / 3750 MHz) or `system`; high presets are experimental, not safety-tested recommendations. The game module setting controls whether the game can load the module (reboot and Kaihen run to apply). |
 | Default settings | `[default]`. |
-| Module and whitelist | Installs the module the app carries (kaiHEN's file is kept as `subsdk.kaihen` the first time) or restores kaiHEN's, and edits `kaihen.ini`'s whitelist: the listed program IDs, the Switch 2 games seen, then the installed Switch 2 games (named by `ns`) and KaiVesper host folders not played yet, toggled with A. |
-| Log | The end of `dockperf.log`. |
+| Module and whitelist | Installs the module the app carries (kaiHEN's file is kept as `subsdk.kaihen` the first time) or restores kaiHEN's, and edits the game permission list: games already listed, games DockPerf has seen, then installed games and KaiVesper hosts not played yet. Use A to allow or disallow an entry. |
+| Log | The end of `dockperf.log`. Long lines wrap; Up/Down scroll through the visible lines. |
 
 With the backend running, every change goes through its IPC and the backend writes
 `dockperf.ini`. Without it, the app edits `dockperf.ini` itself. If the backend speaks another

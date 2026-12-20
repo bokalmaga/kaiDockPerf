@@ -3,6 +3,7 @@
 // whitelist, and the log. NRO and game never run together, so a change applies at the game's next
 // launch; a kaihen.ini change at the next reboot and Kaihen run.
 #include <stdarg.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,11 +62,12 @@ static struct {
     char *kaihen_ini; // the file's text, "" when missing
     ModuleInfo module;
     int module_row, module_top;
-    char log_lines[256][512];
+    char *log_lines[256];
     unsigned log_count;
-    int log_top, log_left;
+    int log_top;
     char message[160];
     bool redraw;
+    bool kaihen_ini_readable;
 } app;
 
 //----------------------------------------------------------------------------- helpers
@@ -84,41 +86,175 @@ static void hex(const uint8_t *bytes, unsigned size, char *out)
         sprintf(out + i * 2, "%02X", bytes[i]);
 }
 
+static void short_id(const uint8_t *bytes, unsigned size, char *out, unsigned out_size)
+{
+    char full[DOCKPERF_BUILD_ID_SIZE * 2 + 1];
+    if (size > DOCKPERF_BUILD_ID_SIZE)
+        size = DOCKPERF_BUILD_ID_SIZE;
+    hex(bytes, size, full);
+    if (size <= 8) {
+        snprintf(out, out_size, "%s", full);
+        return;
+    }
+    snprintf(out, out_size, "%.8s...%s", full, full + size * 2 - 8);
+}
+
+static void wrap_text(const char *text, const char *continuation, unsigned first_column, bool indent_first)
+{
+    const int width = COLUMNS > 1 ? COLUMNS - 1 : 1;
+    const unsigned indent = (unsigned)strlen(continuation);
+    unsigned column = first_column;
+    if (indent_first) {
+        for (unsigned i = 0; i < first_column; i++)
+            putchar(' ');
+    }
+    const char *p = text;
+    while (*p) {
+        while (*p == ' ' || *p == '\t' || *p == '\r')
+            p++;
+        if (*p == '\n') {
+            putchar('\n');
+            printf("%s", continuation);
+            column = indent;
+            p++;
+            continue;
+        }
+        if (!*p)
+            break;
+        const char *word = p;
+        while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n')
+            p++;
+        unsigned length = (unsigned)(p - word);
+        const unsigned base = indent_first && column == first_column ? first_column : indent;
+        if (column > base && column + 1 + length > (unsigned)width) {
+            putchar('\n');
+            printf("%s", continuation);
+            column = indent;
+        } else if (column > base && column + 1 < (unsigned)width) {
+            putchar(' ');
+            column++;
+        }
+        while (length) {
+            unsigned available = column < (unsigned)width ? (unsigned)width - column : 0;
+            if (!available) {
+                putchar('\n');
+                printf("%s", continuation);
+                column = indent;
+                available = column < (unsigned)width ? (unsigned)width - column : 1;
+            }
+            unsigned chunk = length < available ? length : available;
+            printf("%.*s", (int)chunk, word);
+            word += chunk;
+            length -= chunk;
+            column += chunk;
+            if (length) {
+                putchar('\n');
+                printf("%s", continuation);
+                column = indent;
+            }
+        }
+    }
+    putchar('\n');
+}
+
+static void wrapped_text(const char *text, const char *continuation, unsigned first_column)
+{
+    wrap_text(text, continuation, first_column, true);
+}
+
+static void wrapped_row(bool selected, const char *text)
+{
+    if (selected)
+        printf("\x1b[32m>\x1b[0m ");
+    else
+        printf("  ");
+    wrap_text(text, "  ", 2, false);
+}
+
 static char *read_text(const char *path)
 {
     FILE *file = fopen(path, "rb");
-    if (!file)
+    if (!file) {
+        if (errno == ENOENT) {
+            char backup[256];
+            snprintf(backup, sizeof(backup), "%s.bak", path);
+            if (access(backup, F_OK) == 0) {
+                if (rename(backup, path) == 0)
+                    file = fopen(path, "rb");
+                else {
+                    app.kaihen_ini_readable = false;
+                    return strdup("");
+                }
+            }
+        }
+        if (!file) {
+            app.kaihen_ini_readable = errno == ENOENT;
+            return strdup("");
+        }
+    }
+    app.kaihen_ini_readable = true;
+    if (fseek(file, 0, SEEK_END) != 0) {
+        fclose(file);
+        app.kaihen_ini_readable = false;
         return strdup("");
-    fseek(file, 0, SEEK_END);
+    }
     const long size = ftell(file);
-    fseek(file, 0, SEEK_SET);
+    if (size < 0 || fseek(file, 0, SEEK_SET) != 0) {
+        fclose(file);
+        app.kaihen_ini_readable = false;
+        return strdup("");
+    }
     char *text = malloc(size > 0 ? (size_t)size + 1 : 1);
     if (!text) {
         fclose(file);
+        app.kaihen_ini_readable = false;
         return strdup("");
     }
     const size_t read = size > 0 ? fread(text, 1, (size_t)size, file) : 0;
     text[read] = '\0';
+    if (ferror(file))
+        app.kaihen_ini_readable = false;
     fclose(file);
     return text;
 }
 
-// Writes path.tmp, then replaces path with it (FS's rename does not replace a file).
+// Writes path.tmp, then swaps through path.bak so a failed rename can restore the old file.
 static bool write_text(const char *path, const char *text)
 {
-    char temp[256];
+    char temp[256], backup[256];
     snprintf(temp, sizeof(temp), "%s.tmp", path);
+    snprintf(backup, sizeof(backup), "%s.bak", path);
     FILE *file = fopen(temp, "wb");
     if (!file)
         return false;
     const size_t size = strlen(text);
     bool ok = fwrite(text, 1, size, file) == size;
     ok = fclose(file) == 0 && ok;
-    if (!ok || (unlink(path) != 0 && access(path, F_OK) == 0)) {
+    if (!ok) {
         unlink(temp);
         return false;
     }
-    return rename(temp, path) == 0;
+    if (access(path, F_OK) != 0) {
+        if (access(backup, F_OK) == 0) {
+            unlink(temp);
+            return false;
+        }
+        if (rename(temp, path) == 0)
+            return true;
+        unlink(temp);
+        return false;
+    }
+    if (access(backup, F_OK) == 0 || rename(path, backup) != 0) {
+        unlink(temp);
+        return false;
+    }
+    if (rename(temp, path) != 0) {
+        rename(backup, path);
+        unlink(temp);
+        return false;
+    }
+    unlink(backup);
+    return true;
 }
 
 static const char *mode_name(int64_t mode)
@@ -173,8 +309,8 @@ static DockPerfKey program_key(uint64_t program_id)
     return key;
 }
 
-// Names the games KaiVesper's folders did not from the system's titles. A KaiVesper host's title
-// is the host's, not the game it ran, so a host's program ID keeps its "Program" label.
+// Names the games KaiVesper's folders did not from the system's titles. A host's title is not the
+// game it ran, so do not use a KaiVesper host's title as a game name.
 static void name_from_system(void)
 {
     for (unsigned g = 0; g < app.game_count; g++) {
@@ -206,12 +342,15 @@ static void reload(void)
 static void header(const char *title)
 {
     consoleClear();
-    const char *state = app.client.state == ClientOnline ? "backend running" :
-                        app.client.state == ClientMismatch ? "backend protocol mismatch: read only" :
-                        "backend not running: editing dockperf.ini";
-    printf("\x1b[36mDockPerf\x1b[0m  %s    \x1b[33m%s\x1b[0m\n", title, state);
-    printf("%.*s\n", COLUMNS - 1,
-           "-------------------------------------------------------------------------------");
+    const char *state = app.client.state == ClientOnline ? "Settings service: connected" :
+                        app.client.state == ClientMismatch ? "Settings service: incompatible; read only" :
+                        "Settings service: offline; changes save to the settings file";
+    printf("\x1b[36mDockPerf\x1b[0m | ");
+    wrap_text(title, "  ", 12, false);
+    wrapped_text(state, "  ", 2);
+    for (int i = 0; i < COLUMNS - 1; i++)
+        putchar('-');
+    putchar('\n');
 }
 
 // The message and the keys, right under the page: a cursor move to the bottom row left them off
@@ -219,14 +358,21 @@ static void header(const char *title)
 static void footer(const char *keys)
 {
     printf("\n");
-    if (app.message[0])
-        printf("\x1b[33m%.*s\x1b[0m\n", COLUMNS - 1, app.message);
-    printf("\x1b[36m%s   + exit\x1b[0m\n", keys); // + quits from every page
+    if (app.message[0]) {
+        printf("\x1b[33m");
+        wrapped_text(app.message, "  ", 2);
+        printf("\x1b[0m");
+    }
+    char controls[192];
+    snprintf(controls, sizeof(controls), "%s   + exit", keys);
+    printf("\x1b[36m");
+    wrapped_text(controls, "  ", 2);
+    printf("\x1b[0m");
 }
 
 static void row_marker(bool selected)
 {
-    printf(selected ? "\x1b[32m> " : "  ");
+    printf(selected ? "\x1b[32m>\x1b[0m " : "  ");
 }
 
 static void draw_menu(void)
@@ -235,23 +381,26 @@ static void draw_menu(void)
     static const char *const items[] = { "Status", "Games", "Default settings", "Module and whitelist", "Log" };
     for (int i = 0; i < 5; i++) {
         row_marker(app.menu_row == i);
-        printf("%s\x1b[0m\n", items[i]);
+        printf("%s\n", items[i]);
     }
-    printf("\nChanges apply when a game starts. The game must be closed while this app runs.\n");
+    printf("\n");
+    wrapped_text("Changes apply when a game starts. Close the game before opening this app.", "  ", 2);
     if (app.client.state == ClientOffline)
-        printf("\nThe backend did not answer (0x%08X). Edits go to dockperf.ini directly.\n",
-               (unsigned)app.client.open_rc);
-    footer("A open");
+        wrapped_text("The settings service did not answer. Changes save directly to the settings file.",
+                     "  ", 2);
+    if (!app.kaihen_ini_readable)
+        wrapped_text("Warning: kaihen.ini could not be read. Module whitelist changes are disabled.",
+                     "  ", 2);
+    footer("Up/Down move   A open");
 }
 
 static void draw_status(void)
 {
     header("Status");
     if (app.client.state != ClientOnline) {
-        printf("No live status without the backend.\n");
+        wrapped_text("Live status is unavailable while the settings service is offline.", "  ", 2);
         if (app.client.state == ClientMismatch)
-            printf("Backend protocol %u, this app speaks %u: update both.\n", (unsigned)app.client.protocol,
-                   DOCKPERF_PROTOCOL_VERSION);
+            wrapped_text("The app and service are incompatible. Update both together.", "  ", 2);
         footer("B back");
         return;
     }
@@ -259,41 +408,59 @@ static void draw_status(void)
     DockPerfLogInfo log;
     const bool ok = client_status(&app.client, &s);
     client_log_info(&app.client, &log);
-    printf("Backend version %u, protocol %u\n\n", (unsigned)app.client.backend_version,
-           (unsigned)app.client.protocol);
+    printf("Live system status\n\n");
     if (!ok) {
-        printf("GetStatus failed.\n");
+        wrapped_text("Could not read the current status. Return and try again.", "  ", 2);
         footer("B back");
         return;
     }
-    char id[33], cpu[24], gpu[24], mem[24];
-    hex(s.build_id, DOCKPERF_BUILD_ID_SIZE, id);
+    char id[33], pid[24], cpu[24], gpu[24], mem[24];
+    short_id(s.build_id, DOCKPERF_BUILD_ID_SIZE, id, sizeof(id));
+    snprintf(pid, sizeof(pid), "%04X...%04X",
+             (unsigned)(s.program_id >> 48), (unsigned)(s.program_id & 0xffff));
     const int game = find_game(s.build_id);
-    char label[GAME_NAME_SIZE] = "";
+    char label[GAME_NAME_SIZE] = "Name unavailable";
     if (game >= 0)
         games_label(&app.games[game], label, sizeof(label));
-    printf("Program     %016llX  %s\n", (unsigned long long)s.program_id, label);
-    printf("Build ID    %s\n", id);
-    printf("Profile     %s (from %s)\n", mode_name(s.mode),
-           s.source == DockPerfKey_Build ? "[build]" : s.source == DockPerfKey_Program ? "[game]" : "[default]");
-    printf("Reported    operation %s, performance %s\n",
-           s.report_op == DOCKPERF_REPORT_PASSTHROUGH ? "real" : s.report_op ? "console" : "handheld",
-           s.report_perf == DOCKPERF_REPORT_PASSTHROUGH ? "real" : s.report_perf ? "boost" : "normal");
-    printf("\nPower       %s%s\n", s.flags & DockPerfStatus_Plugged ? "plugged in" : "battery",
-           s.flags & DockPerfStatus_RealDocked ? ", in the dock" : "");
-    printf("Focus       %s\n", s.flags & DockPerfStatus_Focus ? "in focus" : "not in focus");
+    wrapped_text("Current app: the program running in the foreground", "  ", 2);
+    wrapped_text(label, "  ", 2);
+    char identifier_line[96];
+    snprintf(identifier_line, sizeof(identifier_line), "Program ID: %s; game version: %s", pid, id);
+    wrapped_text(identifier_line, "  ", 2);
+    printf("\nGame behavior\n");
+    char behavior[128];
+    snprintf(behavior, sizeof(behavior), "Mode: %s; settings apply to %s", mode_name(s.mode),
+             s.source == DockPerfKey_Build ? "this game version" :
+             s.source == DockPerfKey_Program ? "this program" : "all games");
+    wrapped_text(behavior, "  ", 2);
+    char reported[128];
+    snprintf(reported, sizeof(reported), "Reported to game: mode %s; performance %s",
+             s.report_op == DOCKPERF_REPORT_PASSTHROUGH ? "system" : s.report_op ? "docked" : "handheld",
+             s.report_perf == DOCKPERF_REPORT_PASSTHROUGH ? "real" : s.report_perf ? "boosted" : "normal");
+    wrapped_text(reported, "  ", 2);
+    printf("\nConsole and clocks\n");
+    char power[96];
+    snprintf(power, sizeof(power), "Power: %s%s; app %s", s.flags & DockPerfStatus_Plugged ? "plugged in" : "battery",
+             s.flags & DockPerfStatus_RealDocked ? ", docked" : "",
+             s.flags & DockPerfStatus_Focus ? "in focus" : "not in focus");
+    wrapped_text(power, "  ", 2);
     rates_format(s.cpu_hz, cpu, sizeof(cpu));
     rates_format(s.gpu_hz, gpu, sizeof(gpu));
     rates_format(s.mem_hz, mem, sizeof(mem));
-    printf("Clocks      CPU %s, GPU %s, memory %s\n", cpu, gpu, mem);
+    char clock_line[128];
+    snprintf(clock_line, sizeof(clock_line), "Clock speeds: CPU %s; GPU %s; memory %s", cpu, gpu, mem);
+    wrapped_text(clock_line, "  ", 2);
     if (s.soc_mc != INT32_MIN)
-        printf("SoC         %d.%d C\n", (int)(s.soc_mc / 1000), (int)(s.soc_mc % 1000 / 100));
-    printf("Hold        %s%s%s\n", s.flags & DockPerfStatus_Holding ? "holding" : "not holding",
-           s.flags & DockPerfStatus_Hot ? ", too hot" : "", s.flags & DockPerfStatus_Failed ? ", failed" : "");
-    printf("Module      %s\n", s.flags & DockPerfStatus_Module ? "registered" : "not registered");
-    printf("\nLog         %s, %llu bytes on SD, %u lines lost\n", log.enabled ? "on" : "off",
-           (unsigned long long)log.sd_size, (unsigned)log.lost);
-    printf("\n\x1b[37mWhile this app runs, the program above is the one hbmenu runs in.\x1b[0m\n");
+        printf("Chip temperature: %d.%d C\n", (int)(s.soc_mc / 1000), (int)(s.soc_mc % 1000 / 100));
+    char hold[128];
+    snprintf(hold, sizeof(hold), "Clock hold: %s%s%s", s.flags & DockPerfStatus_Holding ? "active" : "inactive",
+             s.flags & DockPerfStatus_Hot ? "; paused because it is hot" : "",
+             s.flags & DockPerfStatus_Failed ? "; clock request failed" : "");
+    wrapped_text(hold, "  ", 2);
+    printf("Game module: %s\n", s.flags & DockPerfStatus_Module ? "connected" : "not connected");
+    printf("\nLog: %s; %u lines lost\n", log.enabled ? "on" : "off", (unsigned)log.lost);
+    wrapped_text("This app replaces the game while it is open, so this program is the home menu.",
+                 "  ", 2);
     footer("B back   (refreshes every second)");
 }
 
@@ -301,16 +468,15 @@ static void draw_games(void)
 {
     header("Games");
     if (!app.game_count) {
-        printf("No games yet. DockPerf lists a game after its first launch.\n");
+        wrapped_text("No games yet. A game appears here after its first launch.", "  ", 2);
         footer("B back");
         return;
     }
-    const int visible = ROWS - 6;
+    const int visible = ROWS > 10 ? (ROWS - 6) / 4 : 1;
     if (app.game_row < app.game_top)
         app.game_top = app.game_row;
     if (app.game_row >= app.game_top + visible)
         app.game_top = app.game_row - visible + 1;
-    printf("  %-44s %-16s %s\n", "Game", "Program ID", "Exception/Module");
     for (int i = app.game_top; i < (int)app.game_count && i < app.game_top + visible; i++) {
         const Game *game = &app.games[i];
         char label[GAME_NAME_SIZE];
@@ -318,12 +484,15 @@ static void draw_games(void)
         DockPerfProfile profile;
         const DockPerfKey key = build_key(game);
         const bool exception = client_get_profile(&app.client, &key, &profile);
-        row_marker(app.game_row == i);
-        printf("%-44.44s %016llX %s%s\x1b[0m\n", label, (unsigned long long)game->program_id,
-               exception ? (profile.set_mask & DockPerfField_Mode ? mode_name(profile.mode) : "custom") : "-",
-               kaihen_ini_attaches(app.kaihen_ini, game->program_id) ? "  +module" : "");
+        wrapped_row(app.game_row == i, label);
+        char details[96];
+        snprintf(details, sizeof(details), "Settings: %s; module: %s",
+                 exception ? (profile.set_mask & DockPerfField_Mode ? mode_name(profile.mode) : "custom") : "default",
+                 !app.kaihen_ini_readable ? "unknown (list unreadable)" :
+                 kaihen_ini_attaches(app.kaihen_ini, game->program_id) ? "allowed" : "not allowed");
+        wrapped_text(details, "  ", 2);
     }
-    footer("A edit   B back");
+    footer("Up/Down move   A edit   B back");
 }
 
 static void draw_editor(void)
@@ -335,29 +504,44 @@ static void draw_editor(void)
     else {
         char label[GAME_NAME_SIZE];
         games_label(&app.games[e->game], label, sizeof(label));
-        snprintf(title, sizeof(title), "%.60s", label);
+        snprintf(title, sizeof(title), "%s", label);
     }
     header(title);
     if (!e->is_default) {
         const Game *game = &app.games[e->game];
-        char id[33];
-        hex(game->build_id, DOCKPERF_BUILD_ID_SIZE, id);
-        printf("Build ID %s   Program %016llX   %u launches\n", id, (unsigned long long)game->program_id,
-               game->launches);
+        char build[24], program_id_text[24], details[112];
+        short_id(game->build_id, DOCKPERF_BUILD_ID_SIZE, build, sizeof(build));
+        snprintf(program_id_text, sizeof(program_id_text), "%04X...%04X",
+                 (unsigned)(game->program_id >> 48), (unsigned)(game->program_id & 0xffff));
+        snprintf(details, sizeof(details), "Game version: %s; program: %s; launches: %u",
+                 build, program_id_text, game->launches);
+        wrapped_text(details, "  ", 2);
         DockPerfProfile program;
         const DockPerfKey key = program_key(game->program_id);
         if (client_get_profile(&app.client, &key, &program))
-            printf("\x1b[33mA [game.%016llX] exception also exists; this build's settings win.\x1b[0m\n",
-                   (unsigned long long)game->program_id);
-        printf("%s\n\n", e->exists ? "This game has its own settings." : "This game uses the default settings.");
+            wrapped_text("A setting for this program also exists; this game version's settings take priority.",
+                         "  ", 2);
+        wrapped_text(e->exists ? "This game version has its own settings." :
+                     "This game version uses the default settings.", "  ", 2);
     } else {
-        printf("Every game without its own settings uses these.\n\n");
+        wrapped_text("Every game without its own settings uses these.", "  ", 2);
     }
-    static const char *const names[FieldCount] = { "Mode", "Notify", "CPU", "GPU", "Memory" };
+    wrapped_text("Safety: high clock options are experimental, not safety-tested recommendations, and may cause extra heat or instability.",
+                 "  ", 2);
+    if (!e->is_default && e->whitelist >= 0) {
+        const Game *game = &app.games[e->game];
+        char program[24], warning[160];
+        snprintf(program, sizeof(program), "%04X...%04X",
+                 (unsigned)(game->program_id >> 48), (unsigned)(game->program_id & 0xffff));
+        snprintf(warning, sizeof(warning),
+                 "Module access applies after reboot. This may be a KaiVesper host (%s); every game on that host loads it. Never add the game that starts Kaihen.",
+                 program);
+        wrapped_text(warning, "  ", 2);
+    }
+    static const char *const names[FieldCount] = { "Mode", "Notifications", "CPU", "GPU", "Memory" };
     int row = 0;
     for (int f = 0; f < FieldCount; f++, row++) {
         char value[48];
-        row_marker(e->row == row);
         if (e->value[f] < 0) {
             char inherited[24];
             field_text(f, profile_field(&app.defaults, f), inherited, sizeof(inherited));
@@ -365,32 +549,28 @@ static void draw_editor(void)
         } else {
             field_text(f, e->value[f], value, sizeof(value));
         }
-        printf("%-10s < %-24s >\x1b[0m\n", names[f], value);
+        char field_line[96];
+        snprintf(field_line, sizeof(field_line), "%s: %s", names[f], value);
+        wrapped_row(e->row == row, field_line);
     }
     if (!e->is_default) {
-        row_marker(e->row == row++);
+        char field_line[96];
         if (e->whitelist < 0)
-            printf("%-10s   n/a: only 04... program IDs load it\x1b[0m\n", "Module");
+            snprintf(field_line, sizeof(field_line), "Module: %s",
+                     app.kaihen_ini_readable ? "unavailable for this program" : "whitelist file unreadable");
         else
-            printf("%-10s < %-24s >\x1b[0m\n", "Module", e->whitelist ? "load (kaihen.ini)" : "do not load");
+            snprintf(field_line, sizeof(field_line), "Game module: %s", e->whitelist ? "allowed to load" : "not allowed");
+        wrapped_row(e->row == row, field_line);
+        row++;
     }
-    printf("\n");
-    row_marker(e->row == row++);
-    printf("[ Save ]\x1b[0m\n");
+    wrapped_row(e->row == row++, "Save changes");
     if (!e->is_default && e->exists) {
-        row_marker(e->row == row++);
-        printf("[ Remove this game's settings ]\x1b[0m\n");
+        wrapped_row(e->row == row++, "Remove custom settings (use defaults)");
     }
-    printf("\n\x1b[37mMode docked: report docked and hold the clocks while plugged in handheld.\n"
-           "Mode system: DockPerf changes nothing. Mode handheld: always report handheld.\n"
-           "Clocks offered are the rates read on the console; system leaves a clock alone.\x1b[0m\n");
-    if (!e->is_default && e->whitelist >= 0)
-        printf("\x1b[37mModule: kaihen.ini [game.%016llX]; applies after a reboot and a Kaihen run.\n"
-               "Under KaiVesper this is the host's ID: every game on that host loads the module.\n"
-               "Never add the game that starts Kaihen.\x1b[0m\n",
-               (unsigned long long)app.games[e->game].program_id);
-    footer(e->dirty ? "Left/Right change   A select   B back (unsaved changes are dropped)"
-                    : "Left/Right change   A select   B back");
+    wrapped_text("Docked mode reports docked while plugged in during handheld play. System mode leaves the game unchanged. Handheld mode always reports handheld. System clock setting leaves that clock unchanged.",
+                 "  ", 2);
+    footer(e->dirty ? "Up/Down move   Left/Right change   A select   B back drops unsaved changes"
+                    : "Up/Down move   Left/Right change   A select   B back");
 }
 
 // What the installed subsdk is. Another build ID with a backup in place is an earlier DockPerf
@@ -398,10 +578,10 @@ static void draw_editor(void)
 static const char *module_state_text(const ModuleInfo *info)
 {
     if (info->state == ModuleCurrent)
-        return "this DockPerf build";
+        return "DockPerf is installed";
     if (info->state == ModuleMissing)
-        return "missing";
-    return info->backup ? "an older DockPerf build: Install updates it" : "kaiHEN's module (DockPerf not installed)";
+        return "no attach module found";
+    return info->backup ? "an older DockPerf version is installed" : "kaiHEN's original module is installed";
 }
 
 #define CANDIDATES_MAX (KAIHEN_INI_MAX_GAMES + GAMES_MAX + INSTALLED_MAX)
@@ -450,109 +630,221 @@ static void program_label(uint64_t id, char *out, unsigned size)
     }
     for (unsigned i = 0; i < app.installed_count; i++) {
         if (app.installed[i].program_id == id) {
-            snprintf(out, size, "%.44s (not played yet)", app.installed[i].name[0] ? app.installed[i].name : "?");
+            snprintf(out, size, "%.44s (not played yet)",
+                     app.installed[i].name[0] ? app.installed[i].name : "Unknown installed game");
             return;
         }
     }
-    snprintf(out, size, "(not played yet)");
+    snprintf(out, size, "Unknown game (not played yet)");
 }
 
 #define MODULE_ACTIONS 2
-#define WHITELIST_ROWS 20
-
 static void draw_module(void)
 {
     header("Module and whitelist");
-    char carried[33], installed[33];
-    hex(dockperf_module_start + 0x40, DOCKPERF_BUILD_ID_SIZE, carried);
-    hex(app.module.build_id, DOCKPERF_BUILD_ID_SIZE, installed);
-    printf("Installed   %s\n", module_state_text(&app.module));
-    if (app.module.state != ModuleMissing)
-        printf("            build ID %s\n", installed);
-    printf("This app    build ID %s\n", carried);
-    printf("Backup      %s\n\n", app.module.backup ? "subsdk.kaihen (kaiHEN's module)" : "none");
-    row_marker(app.module_row == 0);
-    printf("[ Install this DockPerf module ]\x1b[0m\n");
-    row_marker(app.module_row == 1);
-    printf("[ Restore kaiHEN's module ]\x1b[0m\n");
-    printf("\x1b[37mA module change applies when the game starts again.\x1b[0m\n\n");
-
+    wrapped_text(module_state_text(&app.module), "  ", 2);
+    if (app.module.backup)
+        wrapped_text("kaiHEN's original module is saved for Restore.", "  ", 2);
     const int global = kaihen_ini_global_attach(app.kaihen_ini);
-    printf("Whitelist (kaihen.ini): games that load the module. [modules] attach = %d%s\n", global,
-           global ? "  \x1b[31mevery game loads it: set 0 by hand\x1b[0m" : "");
+    if (!app.kaihen_ini_readable)
+        wrapped_text("Global module access: unknown. The permission file could not be read.",
+                     "  ", 2);
+    else if (global)
+        wrapped_text("Warning: the global setting is on, so every eligible game may load this module. Turn it off before using the per-game list.",
+                     "  ", 2);
+    else
+        wrapped_text("Global module access: off. Use the per-game list below.", "  ", 2);
+    if (!app.kaihen_ini_readable)
+        wrapped_text("Warning: whitelist changes are disabled until the file can be read.",
+                     "  ", 2);
+    wrapped_text("Safety: never add the game that starts Kaihen. Under KaiVesper, adding a host makes every game on that host load the module.",
+                 "  ", 2);
+    wrapped_row(app.module_row == 0, "Install or update DockPerf's game module");
+    wrapped_row(app.module_row == 1, "Restore kaiHEN's original module");
+    wrapped_text("These actions replace the attach module. The saved original can be restored; changes apply when a game starts.",
+                 "  ", 2);
+
+    printf("\nGames allowed to load the module\n");
     static uint64_t ids[CANDIDATES_MAX];
     const unsigned count = whitelist_candidates(ids, CANDIDATES_MAX);
     if (!count)
-        printf("  No Switch 2 games found.\n");
-    // Keep the selected row on screen.
+        wrapped_text("No eligible Switch 2 games found.", "  ", 2);
+    const int visible = ROWS > 20 ? (ROWS - 20) / 3 : 1;
     const int selected = app.module_row - MODULE_ACTIONS;
     if (selected >= 0 && selected < app.module_top)
         app.module_top = selected;
-    if (selected >= app.module_top + WHITELIST_ROWS)
-        app.module_top = selected - WHITELIST_ROWS + 1;
-    if (app.module_top > 0)
-        printf("  ... %d more above\n", app.module_top);
-    for (unsigned i = (unsigned)app.module_top; i < count && i < (unsigned)app.module_top + WHITELIST_ROWS; i++) {
-        const int own = kaihen_ini_game_attach(app.kaihen_ini, ids[i]);
-        char label[80];
+    if (selected >= app.module_top + visible)
+        app.module_top = selected - visible + 1;
+    for (unsigned i = (unsigned)app.module_top; i < count && i < (unsigned)app.module_top + visible; i++) {
+        const int own = app.kaihen_ini_readable ? kaihen_ini_game_attach(app.kaihen_ini, ids[i]) : -1;
+        char label[128];
         program_label(ids[i], label, sizeof(label));
-        row_marker(app.module_row == (int)(MODULE_ACTIONS + i));
-        printf("[%c] %016llX  %.52s\x1b[0m\n", own == 1 ? 'x' : ' ', (unsigned long long)ids[i], label);
+        char id[24], row[176];
+        snprintf(id, sizeof(id), "%04X...%04X",
+                 (unsigned)(ids[i] >> 48), (unsigned)(ids[i] & 0xffff));
+        snprintf(row, sizeof(row), "[%c] %s (ID %s)", own == 1 ? 'x' : own == 0 ? ' ' : '?', label, id);
+        wrapped_row(app.module_row == (int)(MODULE_ACTIONS + i), row);
     }
-    if (count > (unsigned)app.module_top + WHITELIST_ROWS)
-        printf("  ... %u more below\n", count - (unsigned)app.module_top - WHITELIST_ROWS);
-    printf("\n\x1b[37mA whitelist change applies after a reboot and a Kaihen run. Under KaiVesper the\n"
-           "ID is the host's: every game on it loads the module. Never add the game that starts Kaihen.\x1b[0m\n");
-    footer("A select / toggle   B back");
+    if (count)
+        printf("Showing %u-%u of %u\n", (unsigned)app.module_top + 1,
+               (unsigned)app.module_top + (count - (unsigned)app.module_top < (unsigned)visible ?
+                                             count - (unsigned)app.module_top : (unsigned)visible), count);
+    wrapped_text("Whitelist changes apply after a reboot and starting Kaihen.", "  ", 2);
+    footer("Up/Down move   A select/toggle   B back");
+}
+
+static int log_line_rows(const char *line)
+{
+    const int width = COLUMNS > 3 ? COLUMNS - 3 : 1;
+    const int length = (int)strlen(line);
+    return length ? (length + width - 1) / width : 1;
+}
+
+static int log_total_rows(void)
+{
+    int rows = 0;
+    for (unsigned i = 0; i < app.log_count; i++)
+        rows += log_line_rows(app.log_lines[i]);
+    return rows;
+}
+
+static void clear_log_lines(void)
+{
+    for (unsigned i = 0; i < app.log_count; i++)
+        free(app.log_lines[i]);
+    app.log_count = 0;
+}
+
+static bool append_log_line(const char *line, size_t length)
+{
+    while (length && line[length - 1] == '\r')
+        length--;
+    char *copy = malloc(length + 1);
+    if (!copy)
+        return false;
+    memcpy(copy, line, length);
+    copy[length] = '\0';
+    if (app.log_count == 256) {
+        free(app.log_lines[0]);
+        memmove(app.log_lines, app.log_lines + 1, sizeof(app.log_lines[0]) * 255);
+        app.log_count--;
+    }
+    app.log_lines[app.log_count++] = copy;
+    return true;
 }
 
 static void load_log(void)
 {
-    app.log_count = 0;
+    clear_log_lines();
     FILE *file = fopen(LOG_PATH, "rb");
-    if (!file)
+    if (!file) {
+        if (errno != ENOENT)
+            say("Could not open the log (error code %d).", errno);
         return;
-    // The tail: the last lines that fit the buffer.
-    fseek(file, 0, SEEK_END);
+    }
+    if (fseek(file, 0, SEEK_END) != 0) {
+        fclose(file);
+        say("Could not seek to the end of the log.");
+        return;
+    }
     const long size = ftell(file);
+    if (size < 0) {
+        fclose(file);
+        say("Could not read the log size.");
+        return;
+    }
     const long start = size > 64 * 1024 ? size - 64 * 1024 : 0;
-    fseek(file, start, SEEK_SET);
-    char line[512];
-    bool skip_partial = start > 0;
-    while (fgets(line, sizeof(line), file)) {
-        const bool complete = strchr(line, '\n') != NULL;
-        if (skip_partial) {
-            skip_partial = !complete;
+    if (fseek(file, start, SEEK_SET) != 0) {
+        fclose(file);
+        say("Could not read the log.");
+        return;
+    }
+    long offset = start;
+    if (start > 0) {
+        int c;
+        while (offset < size && (c = fgetc(file)) != EOF) {
+            offset++;
+            if (c == '\n')
+                break;
+        }
+    }
+    size_t capacity = 128, length = 0;
+    char *line = malloc(capacity);
+    if (!line) {
+        fclose(file);
+        say("Not enough memory to load the log.");
+        return;
+    }
+    bool ok = true;
+    while (offset < size) {
+        const int c = fgetc(file);
+        if (c == EOF) {
+            ok = false;
+            break;
+        }
+        offset++;
+        if (c == '\n') {
+            if (!append_log_line(line, length)) {
+                ok = false;
+                break;
+            }
+            length = 0;
             continue;
         }
-        line[strcspn(line, "\r\n")] = '\0';
-        if (app.log_count == 256) {
-            memmove(app.log_lines[0], app.log_lines[1], sizeof(app.log_lines[0]) * 255);
-            app.log_count--;
+        if (length + 1 >= capacity) {
+            const size_t next_capacity = capacity * 2;
+            char *next = realloc(line, next_capacity);
+            if (!next) {
+                ok = false;
+                break;
+            }
+            line = next;
+            capacity = next_capacity;
         }
-        snprintf(app.log_lines[app.log_count++], sizeof(app.log_lines[0]), "%s", line);
-        // A line longer than the buffer: drop the rest of it.
-        while (!complete && fgets(line, sizeof(line), file) && !strchr(line, '\n'))
-            ;
+        line[length++] = c == '\t' ? ' ' : (c >= 0x20 && c < 0x7f ? (char)c : '?');
     }
+    if (ok && length && !append_log_line(line, length))
+        ok = false;
+    free(line);
     fclose(file);
-    const int visible = ROWS - 5;
-    app.log_top = app.log_count > (unsigned)visible ? (int)app.log_count - visible : 0;
-    app.log_left = 0;
+    if (!ok) {
+        clear_log_lines();
+        say("Could not load the complete log (not enough memory or a read error).");
+        return;
+    }
+    const int visible = ROWS > 5 ? ROWS - 5 : 1;
+    const int total = log_total_rows();
+    app.log_top = total > visible ? total - visible : 0;
 }
 
 static void draw_log(void)
 {
     header("Log");
-    const int visible = ROWS - 5;
+    const int visible = ROWS > 5 ? ROWS - 5 : 1;
     if (!app.log_count)
-        printf("No log at " LOG_PATH ".\n");
-    for (int i = app.log_top; i < (int)app.log_count && i < app.log_top + visible; i++) {
+        wrapped_text("No log is available yet.", "  ", 2);
+    int row = 0;
+    int skipped = 0;
+    const int width = COLUMNS > 3 ? COLUMNS - 3 : 1;
+    for (unsigned i = 0; i < app.log_count && row < visible; i++) {
         const char *line = app.log_lines[i];
         const int length = (int)strlen(line);
-        printf("%.*s\n", COLUMNS - 1, app.log_left < length ? line + app.log_left : "");
+        const int segments = log_line_rows(line);
+        for (int segment = 0; segment < segments && row < visible; segment++) {
+            if (skipped++ < app.log_top)
+                continue;
+            const int offset = segment * width;
+            const int remaining = length - offset;
+            const int chunk = remaining < width ? remaining : width;
+            printf("  %.*s\n", chunk > 0 ? chunk : 0, chunk > 0 ? line + offset : "");
+            row++;
+        }
     }
-    footer("Up/Down scroll   Left/Right shift   X reload   B back");
+    char position[64];
+    snprintf(position, sizeof(position), "Line %d of %d",
+             app.log_top + 1, log_total_rows() > 0 ? log_total_rows() : 1);
+    wrapped_text(position, "  ", 2);
+    footer("Up/Down scroll   X reload   B back");
 }
 
 static void draw(void)
@@ -591,7 +883,7 @@ static void open_editor(int game)
         e->exists = client_get_profile(&app.client, &e->key, &profile);
         for (int f = 0; f < FieldCount; f++)
             e->value[f] = e->exists && (profile.set_mask & field_bit[f]) ? profile_field(&profile, f) : -1;
-        if (g->program_id >> 56 == 0x04)
+        if (g->program_id >> 56 == 0x04 && app.kaihen_ini_readable)
             e->whitelist = kaihen_ini_game_attach(app.kaihen_ini, g->program_id) == 1;
     }
     e->whitelist_saved = e->whitelist;
@@ -640,6 +932,8 @@ static void change_field(Editor *e, int field, int step)
 
 static bool save_whitelist(const Editor *e)
 {
+    if (!app.kaihen_ini_readable)
+        return false;
     const Game *game = &app.games[e->game];
     char *next = kaihen_ini_set_game_attach(app.kaihen_ini, game->program_id, e->whitelist == 1);
     if (!next || !write_text(KAIHEN_INI_PATH, next)) {
@@ -655,7 +949,7 @@ static void save_editor(void)
 {
     Editor *e = &app.editor;
     if (!client_writable(&app.client)) {
-        say("Read only: the backend speaks another protocol.");
+        say("Read only: update the app and backend together.");
         return;
     }
     DockPerfProfile profile = { .key = e->key };
@@ -677,7 +971,7 @@ static void save_editor(void)
     else
         rc = client_set_profile(&app.client, &profile);
     if (R_FAILED(rc)) {
-        say("Saving failed: 0x%08X", (unsigned)rc);
+        say("Could not save settings (error code 0x%08X).", (unsigned)rc);
         return;
     }
     const bool whitelist_changed = !e->is_default && e->whitelist >= 0 && e->whitelist != e->whitelist_saved;
@@ -690,7 +984,7 @@ static void save_editor(void)
         e->exists = profile.set_mask != 0;
     e->dirty = !whitelist_ok;
     if (!whitelist_ok)
-        say("Settings saved, but kaihen.ini could not be written.");
+        say("Settings saved, but the game permission list could not be updated. Check kaihen.ini.bak before retrying.");
     else if (whitelist_changed)
         say("Saved. Settings apply at the game's next launch; kaihen.ini after a reboot and Kaihen run.");
     else
@@ -704,7 +998,7 @@ static void remove_exception(void)
     Editor *e = &app.editor;
     const Result rc = client_delete_profile(&app.client, &e->key);
     if (R_FAILED(rc)) {
-        say("Removing failed: 0x%08X", (unsigned)rc);
+        say("Could not remove the custom settings (error code 0x%08X).", (unsigned)rc);
         return;
     }
     for (int f = 0; f < FieldCount; f++)
@@ -762,6 +1056,10 @@ static void module_input(u64 down)
     if (down & HidNpadButton_AnyDown)
         app.module_row = (app.module_row + 1) % rows;
     if ((down & HidNpadButton_A) && app.module_row >= MODULE_ACTIONS) {
+        if (!app.kaihen_ini_readable) {
+            say("kaihen.ini could not be read; no whitelist change was made.");
+            return;
+        }
         const uint64_t id = ids[app.module_row - MODULE_ACTIONS];
         const bool attach = kaihen_ini_game_attach(app.kaihen_ini, id) != 1;
         char *next = kaihen_ini_set_game_attach(app.kaihen_ini, id, attach);
@@ -772,7 +1070,7 @@ static void module_input(u64 down)
                 (unsigned long long)id);
         } else {
             free(next);
-            say("Could not write kaihen.ini.");
+            say("Could not update the game permission list. Check kaihen.ini.bak before retrying.");
         }
         return;
     }
@@ -833,15 +1131,12 @@ static void input(u64 down)
         case ScreenModule: module_input(down); break;
         case ScreenLog: {
             const int visible = ROWS - 5;
-            const int bottom = app.log_count > (unsigned)visible ? (int)app.log_count - visible : 0;
+            const int total = log_total_rows();
+            const int bottom = total > visible ? total - visible : 0;
             if ((down & HidNpadButton_AnyUp) && app.log_top > 0)
                 app.log_top = app.log_top > 10 ? app.log_top - 10 : 0;
             if ((down & HidNpadButton_AnyDown) && app.log_top < bottom)
                 app.log_top = app.log_top + 10 < bottom ? app.log_top + 10 : bottom;
-            if (down & HidNpadButton_AnyRight)
-                app.log_left += 40;
-            if ((down & HidNpadButton_AnyLeft) && app.log_left > 0)
-                app.log_left -= 40;
             if (down & HidNpadButton_X)
                 load_log();
             if (down & HidNpadButton_B)
@@ -883,6 +1178,7 @@ int main(void)
     }
     client_close(&app.client);
     free(app.kaihen_ini);
+    clear_log_lines();
     consoleExit(NULL);
     return 0;
 }

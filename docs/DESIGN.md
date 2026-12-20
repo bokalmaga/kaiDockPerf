@@ -163,7 +163,8 @@ The frontend names games, in order:
    cfg's `name=`, else the folder's name.
 2. Installed games: the system's title for the program ID, except for a KaiVesper host's ID (its
    title is the host's, not the game's).
-3. Otherwise the program ID.
+3. Otherwise the frontend says "Unknown game" and shows a shortened program/build identifier in
+   the game's details. It does not label a KaiVesper host as the game it happened to run.
 
 ### Settings
 
