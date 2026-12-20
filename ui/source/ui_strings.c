@@ -1,4 +1,22 @@
 #include "ui_strings.h"
+#include <stdio.h>
+
+void ui_put_colored(const char *text, UiColor role)
+{
+    const char *code;
+    switch (role) {
+        case COL_TITLE: code = "\x1b[36m"; break;
+        case COL_LABEL: code = "\x1b[37m"; break;
+        case COL_GOOD: code = "\x1b[32m"; break;
+        case COL_WARN: code = "\x1b[33m"; break;
+        case COL_BAD: code = "\x1b[31m"; break;
+        case COL_NEUTRAL: code = "\x1b[90m"; break;
+        case COL_ACCENT: code = "\x1b[94m"; break;
+        case COL_HIGHLIGHT: code = "\x1b[7m"; break;
+        default: code = "\x1b[0m"; break;
+    }
+    printf("%s%s\x1b[37m", code, text);
+}
 
 const char *ui_str(UiStr id)
 {
