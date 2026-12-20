@@ -1,5 +1,6 @@
 #include "ui_strings.h"
 #include <stdio.h>
+#include <string.h>
 
 void ui_put_colored(const char *text, UiColor role)
 {
