@@ -23,10 +23,10 @@
 #define KAIHEN_INI_PATH "sdmc:/kaihen/config/kaihen.ini"
 #define LOG_PATH "sdmc:/kaihen/logs/dockperf.log"
 #define VESPER_ROOT "sdmc:/ns2jb-modloader"
-// The console's size in characters, read at start; ROWS is the last row a page fills before the
-// message and key lines at the bottom.
+// The console's size in characters, read at start; ROWS excludes the final blank row.
 static int screen_columns = 80, screen_rows = 45;
 static PrintConsole *ui_console;
+static bool allow_footer_row;
 #define COLUMNS screen_columns
 #define ROWS (screen_rows - 1)
 
@@ -91,6 +91,84 @@ static void hex(const uint8_t *bytes, unsigned size, char *out)
         sprintf(out + i * 2, "%02X", bytes[i]);
 }
 
+static bool row_warning_enabled(void)
+{
+    static bool initialized;
+    static bool enabled;
+    if (!initialized) {
+        Config config;
+        ConfigReport report;
+        config_load(DOCKPERF_CONFIG_PATH, &config, &report);
+        enabled = config.global.log_quiet == 0;
+        initialized = true;
+    }
+    return enabled;
+}
+
+static unsigned visible_length(const char *text)
+{
+    unsigned length = 0;
+    while (*text && *text != '\n' && *text != '\r') {
+        if ((unsigned char)*text == 0x1b) {
+            text++;
+            while (*text && *text != 'm')
+                text++;
+            if (*text)
+                text++;
+        } else {
+            if ((unsigned char)*text >= 0x20 && (unsigned char)*text < 0x7f)
+                length++;
+            else if (*text == '\t')
+                length++;
+            text++;
+        }
+    }
+    return length;
+}
+
+static void copy_visible_range(char *out, size_t size, const char *text,
+                               unsigned start, unsigned count)
+{
+    unsigned visible = 0;
+    size_t used = 0;
+    char style[32] = "";
+    const unsigned end = start + count;
+    while (*text && *text != '\n' && *text != '\r') {
+        if ((unsigned char)*text == 0x1b) {
+            const char *escape = text++;
+            while (*text && *text != 'm')
+                text++;
+            if (*text)
+                text++;
+            const size_t length = (size_t)(text - escape);
+            if (visible < start) {
+                if (length < sizeof(style)) {
+                    memcpy(style, escape, length);
+                    style[length] = '\0';
+                }
+            } else if (visible < end && length < size - used) {
+                memcpy(out + used, escape, length);
+                used += length;
+            }
+            continue;
+        }
+        const unsigned char c = (unsigned char)*text++;
+        if (c < 0x20 || c >= 0x7f)
+            continue;
+        if (visible >= start && visible < end && used + 1 < size)
+            out[used++] = (char)c;
+        visible++;
+        if (visible >= end)
+            break;
+    }
+    if (style[0] && start && used + strlen(style) < size) {
+        memmove(out + strlen(style), out, used);
+        memcpy(out, style, strlen(style));
+        used += strlen(style);
+    }
+    out[used] = '\0';
+}
+
 static void short_id(const uint8_t *bytes, unsigned size, char *out, unsigned out_size)
 {
     char full[DOCKPERF_BUILD_ID_SIZE * 2 + 1];
@@ -106,7 +184,8 @@ static void short_id(const uint8_t *bytes, unsigned size, char *out, unsigned ou
 
 static void wrap_text(const char *text, const char *continuation, unsigned first_column, bool indent_first)
 {
-    const int width = COLUMNS > 1 ? COLUMNS - 1 : 1;
+    const unsigned columns = COLUMNS < 80 ? (unsigned)COLUMNS : 80;
+    const int width = columns > 1 ? (int)columns - 1 : 1;
     const unsigned indent = (unsigned)strlen(continuation);
     unsigned column = first_column;
     if (indent_first) {
@@ -115,6 +194,8 @@ static void wrap_text(const char *text, const char *continuation, unsigned first
     }
     const char *p = text;
     while (*p) {
+        if (ui_console && ui_console->cursorY >= screen_rows - 2)
+            break;
         while (*p == ' ' || *p == '\t' || *p == '\r')
             p++;
         if (*p == '\n') {
@@ -170,46 +251,52 @@ static void wrapped_text(const char *text, const char *continuation, unsigned fi
 static void fixed_row(bool selected, const char *text)
 {
     char row[1024];
-    const unsigned limit = COLUMNS > 1 ? (unsigned)COLUMNS - 1 : 1;
-    unsigned used, visible;
+    const unsigned columns = COLUMNS < 80 ? (unsigned)COLUMNS : 80;
+    const unsigned limit = columns > 1 ? columns - 1 : 1;
+    const unsigned indent = 2;
+    const unsigned content_limit = limit > indent ? limit - indent : 0;
+    const unsigned full_length = visible_length(text);
+    unsigned used = 0;
+    static bool warned;
+    if (ui_console && ui_console->cursorY >= screen_rows - 2 && !allow_footer_row)
+        return;
     if (selected) {
         used = (unsigned)snprintf(row, sizeof(row), "\x1b[32m>\x1b[0m ");
-        visible = 2;
     } else {
         row[0] = row[1] = ' ';
-        used = 2;
-        visible = 2;
+        used = indent;
     }
 
-    while (*text && visible < limit && used + 1 < sizeof(row)) {
-        if ((unsigned char)*text == 0x1b) {
-            const char *escape = text++;
-            while (*text && *text != 'm')
-                text++;
-            if (*text)
-                text++;
-            const size_t length = (size_t)(text - escape);
-            if (length < sizeof(row) - used) {
-                memcpy(row + used, escape, length);
-                used += (unsigned)length;
-            }
-            continue;
+    if (full_length > content_limit) {
+        const unsigned retained = content_limit > 3 ? content_limit - 3 : 0;
+        const unsigned left = retained / 2;
+        const unsigned right = retained - left;
+        char part[768];
+        copy_visible_range(part, sizeof(part), text, 0, left);
+        const size_t part_length = strlen(part);
+        memcpy(row + used, part, part_length);
+        used += (unsigned)part_length;
+        if (content_limit >= 3) {
+            memcpy(row + used, "\x1b[0m", sizeof("\x1b[0m") - 1);
+            used += sizeof("\x1b[0m") - 1;
+            memcpy(row + used, "...", 3);
+            used += 3;
         }
-        if (*text == '\n' || *text == '\r')
-            break;
-        if ((unsigned char)*text >= 0x20 && (unsigned char)*text < 0x7f) {
-            row[used++] = *text;
-            visible++;
-        } else if (*text == '\t') {
-            row[used++] = ' ';
-            visible++;
+        if (right) {
+            copy_visible_range(part, sizeof(part), text, full_length - right, right);
+            const size_t suffix_length = strlen(part);
+            memcpy(row + used, part, suffix_length);
+            used += (unsigned)suffix_length;
         }
-        text++;
+        if (!warned && row_warning_enabled()) {
+            fprintf(stderr, "dockperf-ui: warning: console row truncated to %u columns\n", columns);
+            warned = true;
+        }
+    } else {
+        copy_visible_range(row + used, sizeof(row) - used, text, 0, full_length);
+        used += (unsigned)strlen(row + used);
     }
-    if (used + sizeof("\x1b[0m") < sizeof(row))
-        memcpy(row + used, "\x1b[0m", sizeof("\x1b[0m"));
-    else
-        row[used] = '\0';
+    memcpy(row + used, "\x1b[0m", sizeof("\x1b[0m"));
     const int before = ui_console ? ui_console->cursorY : -1;
     printf("%s\n", row);
     if (ui_console)
@@ -475,29 +562,34 @@ static void header(const char *title)
     const char *state = app.client.state == ClientOnline ? "Settings service: connected" :
                         app.client.state == ClientMismatch ? "Settings service: incompatible; read only" :
                         "Settings service: offline; changes save to the settings file";
-    printf("\x1b[36mDockPerf\x1b[0m | ");
-    wrap_text(title, "  ", 12, false);
-    wrapped_text(state, "  ", 2);
-    for (int i = 0; i < COLUMNS - 1; i++)
-        putchar('-');
-    putchar('\n');
+    char title_row[256];
+    snprintf(title_row, sizeof(title_row), "\x1b[36mDockPerf\x1b[0m | %s", title);
+    fixed_row(false, title_row);
+    fixed_row(false, state);
+    char separator[80];
+    const unsigned columns = COLUMNS < 80 ? (unsigned)COLUMNS : 80;
+    const unsigned length = columns > 3 ? columns - 3 : 1;
+    memset(separator, '-', length);
+    separator[length] = '\0';
+    fixed_row(false, separator);
 }
 
-// The message and the keys, right under the page: a cursor move to the bottom row left them off
-// the screen on the console.
+// Keep the combined context and keys on the reserved row above the final blank row.
 static void footer(const char *keys)
 {
-    printf("\n");
-    if (app.message[0]) {
-        printf("\x1b[33m");
-        wrapped_text(app.message, "  ", 2);
-        printf("\x1b[0m");
+    char controls[512];
+    if (ui_console) {
+        ui_console->cursorX = 0;
+        ui_console->cursorY = screen_rows - 2;
     }
-    char controls[192];
-    snprintf(controls, sizeof(controls), "%s   + exit", keys);
-    printf("\x1b[36m");
-    wrapped_text(controls, "  ", 2);
-    printf("\x1b[0m");
+    if (app.message[0])
+        snprintf(controls, sizeof(controls), "\x1b[33m%s\x1b[0m  \x1b[36m%s   + exit\x1b[0m",
+                 app.message, keys);
+    else
+        snprintf(controls, sizeof(controls), "\x1b[36m%s   + exit\x1b[0m", keys);
+    allow_footer_row = true;
+    fixed_row(false, controls);
+    allow_footer_row = false;
 }
 
 static void draw_menu(void)
@@ -624,7 +716,7 @@ static void draw_games(void)
         app.game_top = app.game_row - visible + 1;
     for (int i = app.game_top; i < grouped_count && i < app.game_top + visible; i++) {
         const GameEntry *entry = &grouped[i];
-        char label[96];
+        char label[256];
         if (entry->extra_builds)
             snprintf(label, sizeof(label), "%s (+%d builds)", entry->title, entry->extra_builds);
         else
