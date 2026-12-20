@@ -151,12 +151,12 @@ static void test_games(void)
     Game games[8];
     GamesPaths paths = { .seen = seen, .vesper_root = root };
     assert(games_load(&paths, games, 8) == 3);
-    // Newest first, named from the folders, the unknown one by program ID.
+    // Newest first, named from the folders, with a readable fallback for unknown names.
     assert(!strcmp(games[0].name, "Other") && games[0].launches == 1);
     assert(!strcmp(games[1].name, "Stellar Blade Complete Edition") && games[1].launches == 3);
     char label[GAME_NAME_SIZE];
     games_label(&games[2], label, sizeof(label));
-    assert(!games[2].name[0] && !strcmp(label, "Program 0100ABCD56780000"));
+    assert(!games[2].name[0] && !strcmp(label, "Unknown game"));
     paths.seen = "/nonexistent/seen.ini";
     assert(games_load(&paths, games, 8) == 0);
 

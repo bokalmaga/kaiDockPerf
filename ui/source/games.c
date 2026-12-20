@@ -202,5 +202,5 @@ void games_label(const Game *game, char *out, unsigned size)
     if (game->name[0])
         snprintf(out, size, "%s", game->name);
     else
-        snprintf(out, size, "Program %016llX", (unsigned long long)game->program_id);
+        snprintf(out, size, "Unknown game");
 }

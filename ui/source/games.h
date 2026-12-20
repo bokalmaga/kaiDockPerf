@@ -33,5 +33,5 @@ typedef struct {
 // The folder's vesper.info title= names the game, else the cfg's name=, else the folder's name.
 // Returns the count.
 unsigned games_load(const GamesPaths *paths, Game *out, unsigned max);
-// The game's name, or "Program <ID>" when none was found.
+// The game's name, or a readable "Unknown game" fallback when none was found.
 void games_label(const Game *game, char *out, unsigned size);
