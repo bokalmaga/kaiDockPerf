@@ -891,15 +891,6 @@ static int game_groups(GameEntry *grouped)
     }
     return ui_group_games(grouped, count);
 }
-static int selected_build_index(void)
-{
-    int row = 0;
-    for (unsigned i = 0; i < app.game_count; i++) {
-        if (app.games[i].program_id == app.game_program_id && row++ == app.build_row)
-            return (int)i;
-    }
-    return -1;
-}
 
 static bool delete_seen_build(const uint8_t *build_id)
 {
