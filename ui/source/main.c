@@ -1188,8 +1188,8 @@ static void draw_module(void)
 
     fixed_row(false, "");
     section_row("// SETUP ACTIONS");
-    fixed_row(app.support_row == 0, "  Allow per-game Docked spoofing");
-    fixed_row(app.support_row == 1, "  Restore stock kaiHEN (uninstall hook)");
+    fixed_row(app.module_row == 0, "  Allow per-game Docked spoofing");
+    fixed_row(app.module_row == 1, "  Restore stock kaiHEN (uninstall hook)");
 
     fixed_row(false, "");
     section_row("// GAMES USING DOCKED MODE SPOOF");
@@ -1203,21 +1203,21 @@ static void draw_module(void)
     }
     const int rows_for_hosts = screen_rows - 18;
     const int visible = rows_for_hosts > 0 ? rows_for_hosts : 0;
-    const int selected = app.support_row - MODULE_ACTIONS;
+    const int selected = app.module_row - MODULE_ACTIONS;
     if (visible > 0) {
-        if (selected >= 0 && selected < app.support_top) app.support_top = selected;
-        if (selected >= app.support_top + visible) app.support_top = selected - visible + 1;
+        if (selected >= 0 && selected < app.module_top) app.module_top = selected;
+        if (selected >= app.module_top + visible) app.module_top = selected - visible + 1;
     }
     if (!visible) {
         fixed_row(false, "  Console too short to show game list.");
     } else {
-        for (unsigned i = (unsigned)app.support_top; i < count && i < (unsigned)app.support_top + visible; i++) {
+        for (unsigned i = (unsigned)app.module_top; i < count && i < (unsigned)app.module_top + visible; i++) {
             const int on = app.kaihen_ini_readable ? kaihen_ini_game_attach(app.kaihen_ini, ids[i]) : -1;
             char label[128], left[128];
             program_label(ids[i], label, sizeof(label));
             snprintf(left, sizeof(left), "  %s %016llX  %.44s",
                      on == 1 ? "[X]" : "[ ]", (unsigned long long)ids[i], label);
-            aligned_row(app.support_row == (int)i + MODULE_ACTIONS,
+            aligned_row(app.module_row == (int)i + MODULE_ACTIONS,
                         left, on == 1 ? COL_GOOD : COL_LABEL,
                         on == 1 ? "On" : on == 0 ? "Off" : "Unknown",
                         on == 1 ? COL_GOOD : on == 0 ? COL_WARN : COL_BAD);
@@ -1225,8 +1225,8 @@ static void draw_module(void)
     }
     fixed_row(false, "");
     fixed_rowf(false, "  Showing %d-%u of %u   (Reboot Switch to apply changes)",
-               app.support_top + 1,
-               (unsigned)app.support_top + visible < count ? (unsigned)app.support_top + visible : count,
+               app.module_top + 1,
+               (unsigned)app.module_top + visible < count ? (unsigned)app.module_top + visible : count,
                count);
     footer("Up/Down move   A toggle on/off   B back");
 }
