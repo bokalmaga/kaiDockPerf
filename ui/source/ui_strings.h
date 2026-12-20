@@ -36,3 +36,4 @@ typedef enum {
 
 const char *ui_str(UiStr id);
 void ui_put_colored(const char *text, UiColor role);
+void ui_append_colored(char *out, unsigned size, const char *text, UiColor role);
