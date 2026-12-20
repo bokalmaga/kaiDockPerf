@@ -649,17 +649,6 @@ static void draw_editor(void)
                     : "Up/Down move   Left/Right change   A select   B back");
 }
 
-// What the installed subsdk is. Another build ID with a backup in place is an earlier DockPerf
-// build (the first install made the backup); without a backup it is kaiHEN's own module.
-{
-    if (info->state == ModuleCurrent)
-        return "DockPerf module: INSTALLED (current)";
-    if (info->state == ModuleMissing)
-        return "DockPerf module: NOT INSTALLED";
-    return info->backup ? "DockPerf module: UPDATE AVAILABLE (older build)" :
-                          "DockPerf module: NOT INSTALLED (kaiHEN module present)";
-}
-
 #define CANDIDATES_MAX (KAIHEN_INI_MAX_GAMES + GAMES_MAX + INSTALLED_MAX)
 
 static void add_candidate(uint64_t *out, unsigned *count, unsigned max, uint64_t id)
