@@ -55,6 +55,8 @@ typedef struct {
     uint32_t reapplied;
     bool gpu_override_warned;
     uint32_t cutoff_samples;
+    int apm_mode_after;
+    int apm_boost_rc_last;
 } HoldState;
 
 typedef struct {

@@ -43,6 +43,8 @@ static bool apply_clock(FILE *log, const ClockIo *io, int clock, ClockOverride *
             name, what, rc, name, what, verify_rc, name, what, hz);
     if (!verify_rc)
         fprintf(log, " %s_%s_observed_hz=%" PRIu32, name, what, observed);
+    if (clock == ClockGpu)
+        fputs(" apm_mode=BOOST", log);
     if (rc)
         return false;
     if (verify_rc)
@@ -119,7 +121,8 @@ bool hold_release(FILE *log, const ClockIo *io, HoldState *hold, bool docked, co
 // hold (HOME Menu, sleep and the like). Another reading, such as a boost, is the system's choice.
 static bool keep_clock(FILE *log, const ClockIo *io, int clock, ClockOverride *override, uint32_t now_hz,
                        uint32_t *reapplied, bool force_gpu_lock, uint32_t retry_ms,
-                       uint32_t max_retries, uint64_t elapsed_ms)
+                       uint32_t max_retries, uint64_t elapsed_ms, const ApmIo *apm_io,
+                       HoldState *hold, int32_t temp_mc)
 {
     if (!override->want_hz || now_hz == override->want_hz)
         return true;
@@ -136,16 +139,42 @@ static bool keep_clock(FILE *log, const ClockIo *io, int clock, ClockOverride *o
         if (override->retry_count >= max_retries) {
             fprintf(log, " [WARN] GPU overridden by system gpu_system_hz=%" PRIu32
                     " gpu_max_retries=%" PRIu32, now_hz, max_retries);
+            fprintf(log, " [WARN] Boost could not be held; falling back to handheld"
+                    " apm_mode_after=%s apm_boost_rc_last=0x%08x gpu_system_hz=%" PRIu32
+                    " temp_c=%d reason=clkrst_failed",
+                    apm_mode_name(hold->apm_mode_after), (unsigned)hold->apm_boost_rc_last,
+                    now_hz, temp_mc == INT32_MIN ? 0 : temp_mc / 1000);
             return false;
         }
         override->retry_count++;
         override->retry_at_ms = elapsed_ms + retry_ms;
         fprintf(log, " [WARN] GPU overridden by system gpu_system_hz=%" PRIu32 " gpu_retry=%" PRIu32,
                 now_hz, override->retry_count);
+        ApmBoostResult abr = apm_enter_boost(apm_io);
+        fprintf(log, " apm_mode_before=%s apm_mode_after=%s apm_boost_rc_retry=0x%08x",
+                apm_mode_name(abr.mode_before), apm_mode_name(abr.mode_after),
+                (unsigned)abr.set_rc);
+        hold->apm_mode_after = abr.mode_after;
+        hold->apm_boost_rc_last = abr.set_rc;
+        if (!abr.is_boost) {
+            fputs(" [WARN] Boost refused on retry; stopping reapply", log);
+            fprintf(log, " [WARN] Boost could not be held; falling back to handheld"
+                    " apm_mode_after=%s apm_boost_rc_last=0x%08x gpu_system_hz=%" PRIu32
+                    " temp_c=%d reason=apm_set_failed",
+                    apm_mode_name(abr.mode_after), (unsigned)abr.set_rc, now_hz,
+                    temp_mc == INT32_MIN ? 0 : temp_mc / 1000);
+            return false;
+        }
         (*reapplied)++;
         const bool ok = apply_clock(log, io, clock, override, override->want_hz, "reapply");
-        if (!ok)
+        if (!ok) {
+            fprintf(log, " [WARN] Boost could not be held; falling back to handheld"
+                    " apm_mode_after=%s apm_boost_rc_last=0x%08x gpu_system_hz=%" PRIu32
+                    " temp_c=%d reason=clkrst_failed",
+                    apm_mode_name(abr.mode_after), (unsigned)abr.set_rc, now_hz,
+                    temp_mc == INT32_MIN ? 0 : temp_mc / 1000);
             return false;
+        }
         return true;
     }
     (*reapplied)++;
@@ -183,6 +212,8 @@ static void start_hold(FILE *log, const ClockIo *io, const ApmIo *apm_io, const 
     }
     fputs(" hold_event=start", log);
     ApmBoostResult ab = apm_enter_boost(apm_io);
+    hold->apm_mode_after = ab.mode_after;
+    hold->apm_boost_rc_last = ab.set_rc;
     fprintf(log, " apm_mode_before=%s apm_mode_after=%s apm_boost_rc=0x%08x apm_boost_ok=%d",
             apm_mode_name(ab.mode_before), apm_mode_name(ab.mode_after),
             (unsigned)ab.set_rc, ab.is_boost ? 1 : 0);
@@ -253,7 +284,8 @@ bool hold_run(FILE *log, const ClockIo *io, const ApmIo *apm_io, const RateTable
             for (int i = 0; i < ClockCount && ok; i++)
                 ok = keep_clock(log, io, i, &hold->clock[i], input->now[i], &hold->reapplied,
                                 input->force_gpu_lock, input->gpu_lock_retry_ms,
-                                input->gpu_lock_max_retries, input->elapsed_ms);
+                                    input->gpu_lock_max_retries, input->elapsed_ms, apm_io,
+                                    hold, input->soc_mc);
             for (int i = 0; i < ClockCount; i++) {
                 if (hold->clock[i].want_hz && input->now[i] != hold->clock[i].want_hz)
                     event = true;
