@@ -450,8 +450,9 @@ static void test_hold(void)
     STEP(65000);
     STEP(68000);
     assert(hold.holding);
-    assert(hold_release(log, &io, &hold, false, "disabled"));
-    assert(!hold.holding && !hold_active(&hold) && mock.hz[ClockGpu] == 561000000);
+    assert(hold_release(log, &io, &apm_io, &hold, false, "disabled"));
+    assert(!hold.holding && !hold_active(&hold) && mock.hz[ClockGpu] == 561000000 && apm_mock_state.mode == 0);
+
 #undef STEP
     fclose(log);
 }
