@@ -496,9 +496,9 @@ static void ui_temp_bar(float current_c, float limit_c)
     if (limit_c > 0.0f) {
         const float ratio = current_c / limit_c;
         filled = (int)((ratio > 1.0f ? 1.0f : ratio) * 12.0f + 0.5f);
-        state = current_c >= limit_c ? ui_str(S_TEMP_TOO_HOT) :
-                current_c >= limit_c - 10.0f ? ui_str(S_TEMP_WARM) : ui_str(S_TEMP_SAFE);
-        color = current_c >= limit_c ? "\x1b[31m" : current_c >= limit_c - 10.0f ? "\x1b[33m" : "\x1b[32m";
+        state = current_c > 70.0f ? ui_str(S_TEMP_TOO_HOT) :
+                current_c >= 60.0f ? ui_str(S_TEMP_WARM) : ui_str(S_TEMP_SAFE);
+        color = current_c > 70.0f ? "\x1b[31m" : current_c >= 60.0f ? "\x1b[33m" : "\x1b[32m";
     }
     for (int i = 0; i < 12; i++)
         bar[i] = i < filled ? '=' : '-';
@@ -565,14 +565,14 @@ static void reload(void)
 
 static void header(const char *title)
 {
+    (void)title;
     consoleClear();
-    const char *state = app.client.state == ClientOnline ? ui_str(S_STATUS_CONNECTED) :
-                        app.client.state == ClientMismatch ? "Settings service: incompatible; read only" :
-                        ui_str(S_STATUS_DISCONNECTED);
+    const char *connection = app.client.state == ClientOnline ? "Connected" : "Not connected";
+    const char *boost = app.client.state == ClientOnline ? "Boost ON" : "Boost OFF";
     char title_row[256];
-    snprintf(title_row, sizeof(title_row), "\x1b[36m%s\x1b[0m | %s", ui_str(S_APP_TITLE), title);
+    snprintf(title_row, sizeof(title_row), "\x1b[36m%s 1.0\x1b[0m  -  %s  -  %s",
+             ui_str(S_APP_TITLE), connection, boost);
     fixed_row(false, title_row);
-    fixed_row(false, state);
     char separator[80];
     const unsigned columns = COLUMNS < 80 ? (unsigned)COLUMNS : 80;
     const unsigned length = columns > 3 ? columns - 3 : 1;
@@ -634,12 +634,23 @@ static void draw_status(void)
     DockPerfLogInfo log;
     const bool ok = client_status(&app.client, &s);
     client_log_info(&app.client, &log);
-    fixed_row(false, "\x1b[94m[ SYSTEM ]\x1b[0m");
     if (!ok) {
         fixed_row(false, "Could not read the current status. Return and try again.");
         footer("B back");
         return;
     }
+    char game_label[GAME_NAME_SIZE] = "No game";
+    const int pill_game = find_game(s.build_id);
+    if (pill_game >= 0)
+        games_label(&app.games[pill_game], game_label, sizeof(game_label));
+    fixed_rowf(false, "Boost: %s   Temp: %d C %s   Game: %s",
+               s.flags & DockPerfStatus_Holding ? "ON" : "Paused",
+               s.soc_mc == INT32_MIN ? 0 : s.soc_mc / 1000,
+               s.soc_mc == INT32_MIN ? "Unknown" :
+               s.soc_mc / 1000 > 70 ? "Too hot" :
+               s.soc_mc / 1000 >= 60 ? "Warm" : "Safe",
+               game_label);
+    fixed_row(false, "+-- System ---------------------------+");
     fixed_row(false, s.flags & DockPerfStatus_Plugged ?
                      ui_str(S_POWER_PLUGGED) : ui_str(S_POWER_BATTERY));
     if (s.soc_mc != INT32_MIN) {
@@ -661,6 +672,7 @@ static void draw_status(void)
         fixed_rowf(false, "  %s : \x1b[31m%s\x1b[0m", ui_str(S_SUPPORT_LABEL), ui_str(S_SUPPORT_INACTIVE));
     else
         fixed_rowf(false, "  %s : \x1b[31m%s\x1b[0m", ui_str(S_SUPPORT_LABEL), ui_str(S_SUPPORT_NOT_ACTIVE));
+    fixed_row(false, "+------------------------------------+");
 
     printf("\n");
     fixed_row(false, "\x1b[94m[ FOREGROUND GAME ]\x1b[0m");
@@ -772,6 +784,14 @@ static void draw_games(void)
             allowed += grouped[i].module_allowed;
         fixed_rowf(false, ui_str(S_GAMES_TOTAL_FMT), grouped_count, allowed,
                    (unsigned)grouped_count - allowed);
+        char counter[64];
+        snprintf(counter, sizeof(counter), "%u / %d enabled", allowed, grouped_count);
+        char right[96];
+        const unsigned len = (unsigned)strlen(counter);
+        const unsigned columns = COLUMNS < 80 ? (unsigned)COLUMNS : 80;
+        const unsigned spaces = columns > len ? columns - len : 0;
+        snprintf(right, sizeof(right), "%*s%s", (int)spaces, "", counter);
+        fixed_row(false, right);
     } else {
         fixed_rowf(false, "Total: %d groups (%u builds); module permission state unknown",
                    grouped_count, app.game_count);
@@ -854,7 +874,7 @@ static void draw_editor(void)
         "Mode", "Notifications", "CPU", "GPU", "RAM",
     };
     int row = 0;
-    for (int f = 0; f < FieldCount; f++, row++) {
+    for (int f = 0; f < FieldCount; f++) {
         char value[48];
         if (e->value[f] < 0) {
             char inherited[24];
@@ -865,8 +885,13 @@ static void draw_editor(void)
         }
         char value_row[64], line[256];
         snprintf(value_row, sizeof(value_row), "< %s >", value);
-        snprintf(line, sizeof(line), "%-14s %s  %-30.30s", names[f], value_row, short_help[f]);
+        snprintf(line, sizeof(line), "%-14s %s", names[f], value_row);
         fixed_row(e->row == row, line);
+        fixed_rowf(false, "                %s", ui_str(f == FieldMode ? S_DESC_MODE :
+                                                   f == FieldNotify ? S_DESC_NOTIFY :
+                                                   f == FieldCpu ? S_DESC_CPU :
+                                                   f == FieldGpu ? S_DESC_GPU : S_DESC_RAM));
+        row++;
     }
     if (e->is_default) {
         char line[256];
@@ -1150,8 +1175,39 @@ static void load_log(void)
         return;
     }
     const int visible = ROWS > 5 ? ROWS - 5 : 1;
-    const int total = log_total_rows();
-    app.log_top = total > visible ? total - visible : 0;
+    app.log_top = app.log_count > (unsigned)visible ? app.log_count - (unsigned)visible : 0;
+}
+
+static void compact_log_line(const char *line, char *out, unsigned size)
+{
+    unsigned t_ms = 0;
+    const char *t = strstr(line, "t_ms=");
+    if (t)
+        t_ms = (unsigned)strtoull(t + 5, NULL, 10);
+    const unsigned seconds = (t_ms / 1000u) % 86400u;
+    const unsigned hh = seconds / 3600u, mm = (seconds / 60u) % 60u, ss = seconds % 60u;
+    char message[256] = "";
+    if (strstr(line, "[WARN] GPU overridden"))
+        snprintf(message, sizeof(message), "System reset GPU -> 561 MHz");
+    else if (strstr(line, "hold_event=start"))
+        snprintf(message, sizeof(message), "Game start");
+    else if (strstr(line, "gpu_apply_observed_hz=")) {
+        uint32_t gpu = 0;
+        const char *gpu_field = strstr(line, "gpu_apply_observed_hz=");
+        if (gpu_field)
+            gpu = (uint32_t)strtoull(gpu_field + strlen("gpu_apply_observed_hz="), NULL, 10);
+        snprintf(message, sizeof(message), "Boost ON    GPU %u MHz",
+                 gpu ? gpu / 1000000u : 0u);
+    } else if (strstr(line, " temp_c=")) {
+        int temp = 0;
+        const char *temp_field = strstr(line, "temp_c=");
+        if (temp_field)
+            temp = (int)strtol(temp_field + 7, NULL, 10);
+        snprintf(message, sizeof(message), "Temp %d C", temp);
+    } else {
+        snprintf(message, sizeof(message), "%.120s", line);
+    }
+    snprintf(out, size, "%02u:%02u:%02u  %s", hh, mm, ss, message);
 }
 
 static void draw_log(void)
@@ -1160,28 +1216,25 @@ static void draw_log(void)
     const int visible = ROWS > 5 ? ROWS - 5 : 1;
     if (!app.log_count)
         wrapped_text("No log is available yet.", "  ", 2);
+    char position[64];
+    snprintf(position, sizeof(position), ui_str(S_LOG_ROW_FMT),
+             app.log_top + 1, log_total_rows() > 0 ? log_total_rows() : 1);
+    fixed_row(false, position);
     int row = 0;
     int skipped = 0;
-    const int width = COLUMNS > 3 ? COLUMNS - 3 : 1;
     for (unsigned i = 0; i < app.log_count && row < visible; i++) {
         const char *line = app.log_lines[i];
-        const int length = (int)strlen(line);
-        const int segments = log_line_rows(line);
-        for (int segment = 0; segment < segments && row < visible; segment++) {
-            if (skipped++ < app.log_top)
-                continue;
-            const int offset = segment * width;
-            const int remaining = length - offset;
-            const int chunk = remaining < width ? remaining : width;
-            printf("  %.*s\n", chunk > 0 ? chunk : 0, chunk > 0 ? line + offset : "");
-            row++;
-        }
+        if (skipped++ < app.log_top)
+            continue;
+        char compact[256];
+        compact_log_line(line, compact, sizeof(compact));
+        fixed_row(false, compact);
+        row++;
     }
-    char position[64];
-    snprintf(position, sizeof(position), "Line %d of %d",
-             app.log_top + 1, log_total_rows() > 0 ? log_total_rows() : 1);
-    wrapped_text(position, "  ", 2);
-    footer("Up/Down scroll   X reload/clear   B back");
+    char log_footer[128];
+    snprintf(log_footer, sizeof(log_footer), "%s   %s   %s",
+             ui_str(S_KEY_NAV), ui_str(S_KEY_CLEAR), ui_str(S_KEY_BACK));
+    footer(log_footer);
 }
 
 static void draw(void)
@@ -1530,8 +1583,8 @@ static void input(u64 down)
         case ScreenModule: module_input(down); break;
         case ScreenLog: {
             const int visible = ROWS - 5;
-            const int total = log_total_rows();
-            const int bottom = total > visible ? total - visible : 0;
+            const int bottom = app.log_count > (unsigned)visible ?
+                               (int)app.log_count - visible : 0;
             if ((down & HidNpadButton_AnyUp) && app.log_top > 0)
                 app.log_top = app.log_top > 10 ? app.log_top - 10 : 0;
             if ((down & HidNpadButton_AnyDown) && app.log_top < bottom)
