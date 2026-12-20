@@ -1171,103 +1171,99 @@ static void draw_module(void)
 {
     header(ui_str(S_SCREEN_SUPPORT));
     fixed_row(false, "");
+
     char section[128];
     section[0] = '\0';
-    ui_append_colored(section, sizeof(section), "[ MODULE STATUS ]", COL_TITLE);
+    ui_append_colored(section, sizeof(section), "// MODULE & SPOOFING STATUS", COL_TITLE);
     fixed_row(false, section);
-    fixed_row(false, "");
-    char module_status[128];
-    module_status[0] = '\0';
-    ui_append_colored(module_status, sizeof(module_status), "  DockPerf Module", COL_LABEL);
-    ui_append_colored(module_status, sizeof(module_status), " : ", COL_ACCENT);
-    const char *module_text = app.module.state == ModuleCurrent ? "INSTALLED (Active)" :
-                              app.module.state == ModuleMissing ? "NOT INSTALLED" : "UPDATE AVAILABLE";
-    ui_append_colored(module_status, sizeof(module_status), module_text,
-                      app.module.state == ModuleCurrent ? COL_GOOD :
-                      app.module.state == ModuleMissing ? COL_BAD : COL_WARN);
-    fixed_row(false, module_status);
-    fixed_row(false, "");
-    char original[128];
-    original[0] = '\0';
-    ui_append_colored(original, sizeof(original), "  Original kaiHEN", COL_LABEL);
-    ui_append_colored(original, sizeof(original), " : ", COL_ACCENT);
-    ui_append_colored(original, sizeof(original),
-                      app.module.backup ? "SAVED (Restorable)" : "NOT SAVED",
-                      app.module.backup ? COL_GOOD : COL_BAD);
-    fixed_row(false, original);
-    fixed_row(false, "");
-    const int global = kaihen_ini_global_attach(app.kaihen_ini);
-    char access[160];
-    access[0] = '\0';
-    ui_append_colored(access, sizeof(access), "  Global Access", COL_LABEL);
-    ui_append_colored(access, sizeof(access), " : ", COL_ACCENT);
-    if (!app.kaihen_ini_readable)
-        ui_append_colored(access, sizeof(access), "UNKNOWN", COL_WARN);
-    else
-        ui_append_colored(access, sizeof(access), global ? ui_str(S_SUPPORT_ACCESS_ON) :
-                          ui_str(S_SUPPORT_ACCESS_OFF), global ? COL_WARN : COL_NEUTRAL);
-    fixed_row(false, access);
-    fixed_row(false, "");
-    section[0] = '\0';
-    ui_append_colored(section, sizeof(section), "[ Setup ]", COL_TITLE);
-    fixed_row(false, section);
-    fixed_row(false, "");
-    fixed_row(app.module_row == 0, ui_str(S_ACTION_ENABLE));
-    fixed_row(app.module_row == 1, ui_str(S_ACTION_UNDO));
+
+    const char *module_text = app.module.state == ModuleCurrent ? "Installed & active" :
+                              app.module.state == ModuleMissing ? "Not installed" : "Update available";
+    kv_row("DockPerf hook", module_text,
+           app.module.state == ModuleCurrent ? COL_GOOD :
+           app.module.state == ModuleMissing ? COL_BAD : COL_WARN);
+
+    kv_row("Stock kaiHEN backup",
+           app.module.backup ? "Saved (restorable)" : "Not saved",
+           app.module.backup ? COL_GOOD : COL_BAD);
+
+    const int global = kaihen_ini_global_attach(&app.kaihen_ini);
+    if (!app.kaihen_ini_readable) {
+        kv_row("Per-game spoofing", "Unknown (kaihen.ini unreadable)", COL_WARN);
+    } else if (global) {
+        kv_row("Per-game spoofing", "Blocked globally (enable below)", COL_WARN);
+    } else {
+        kv_row("Per-game spoofing", "Allowed", COL_GOOD);
+    }
 
     fixed_row(false, "");
     section[0] = '\0';
-    ui_append_colored(section, sizeof(section), "[ Approved games ]", COL_TITLE);
+    ui_append_colored(section, sizeof(section), "// SETUP ACTIONS", COL_TITLE);
     fixed_row(false, section);
+    fixed_row(app.module.row == 0, "  Allow per-game Docked spoofing");
+    fixed_row(app.module.row == 1, "  Restore stock kaiHEN (uninstall hook)");
+
     fixed_row(false, "");
+    section[0] = '\0';
+    ui_append_colored(section, sizeof(section), "// GAMES USING DOCKED MODE SPOOF", COL_TITLE);
+    fixed_row(false, section);
+
     static uint64_t ids[CANDIDATES_MAX];
     const unsigned count = whitelist_candidates(ids, CANDIDATES_MAX);
-    if (!count)
+    if (!count) {
         wrapped_text("No eligible Switch 2 games found.", "  ", 2);
-    const int fixed_rows = 15;
-    const int rows_for_hosts = (screen_rows - 5 - fixed_rows) / 2;
+        footer("Up/Down move   A select   B back");
+        return;
+    }
+    const int fixed_rows = 14;
+    const int rows_for_hosts = screen_rows - 4 - fixed_rows;
     const int visible = rows_for_hosts > 0 ? rows_for_hosts : 0;
-    const int selected = app.module_row - MODULE_ACTIONS;
+    const int selected = app.module.row - MODULE_ACTIONS;
     if (visible > 0) {
-        if (selected >= 0 && selected < app.module_top)
-            app.module_top = selected;
-        if (selected >= app.module_top + visible)
-            app.module_top = selected - visible + 1;
+        if (selected >= 0 && selected < app.module.top)
+            app.module.top = selected;
+        if (selected >= app.module.top + visible)
+            app.module.top = selected - visible + 1;
     }
-    if (count && !visible)
-        fixed_row(false, "Console too short to show whitelist entries.");
-    for (unsigned i = (unsigned)app.module_top; i < count && i < (unsigned)app.module_top + visible; i++) {
-        const int own = app.kaihen_ini_readable ? kaihen_ini_game_attach(app.kaihen_ini, ids[i]) : -1;
-        char label[128];
-        program_label(ids[i], label, sizeof(label));
-        const char *check = own == 1 ? "[x]" : "[ ]";
-        const char *state = own == 1 ? ui_str(S_APPROVED_YES) : own == 0 ? ui_str(S_APPROVED_NO) : "Unknown";
-        char host_row[256];
-        host_row[0] = '\0';
-        ui_append_colored(host_row, sizeof(host_row), "  Host", COL_LABEL);
-        ui_append_colored(host_row, sizeof(host_row), ": ", COL_ACCENT);
-        char host[128];
-        snprintf(host, sizeof(host), "%016llX", (unsigned long long)ids[i]);
-        ui_append_colored(host_row, sizeof(host_row), host, COL_LABEL);
-        ui_append_colored(host_row, sizeof(host_row), " ", COL_LABEL);
-        ui_append_colored(host_row, sizeof(host_row), label, COL_LABEL);
-        fixed_row(false, host_row);
-        char whitelist_row[128];
-        whitelist_row[0] = '\0';
-        ui_append_colored(whitelist_row, sizeof(whitelist_row), "    ", COL_LABEL);
-        ui_append_colored(whitelist_row, sizeof(whitelist_row), check,
-                          own == 1 ? COL_GOOD : own == 0 ? COL_BAD : COL_WARN);
-        ui_append_colored(whitelist_row, sizeof(whitelist_row), " ", COL_LABEL);
-        ui_append_colored(whitelist_row, sizeof(whitelist_row), state,
-                          own == 1 ? COL_GOOD : own == 0 ? COL_BAD : COL_NEUTRAL);
-        fixed_row(app.module_row == (int)(MODULE_ACTIONS + i), whitelist_row);
+    if (count && !visible) {
+        fixed_row(false, "  Console too short to show game list.");
+    } else {
+        for (unsigned i = (unsigned)app.module.top; i < count && i < (unsigned)app.module.top + visible; i++) {
+            const int on = app.kaihen_ini_readable ? kaihen_ini_game_attach(&app.kaihen_ini, ids[i]) : -1;
+            char label[128];
+            program_label(ids[i], label, sizeof(label));
+            const char *check = on == 1 ? "[X]" : "[ ]";
+            const char *state = on == 1 ? "On" : on == 0 ? "Off" : "Unknown";
+            UiColor state_col = on == 1 ? COL_GOOD : on == 0 ? COL_WARN : COL_BAD;
+
+            char host_row[256], left[128], pid_buf[24];
+            host_row[0] = '\0';
+            snprintf(pid_buf, sizeof(pid_buf), "%016llX", (unsigned long long)ids[i]);
+            snprintf(left, sizeof(left), "  %s %s  %.44s", check, pid_buf, label);
+
+            int pad = 76 - (int)strlen(left) - (int)strlen(state);
+            if (pad < 2)
+                pad = 2;
+            char spaces[80];
+            if (pad >= (int)sizeof(spaces))
+                pad = (int)sizeof(spaces) - 1;
+            memset(spaces, ' ', (size_t)pad);
+            spaces[pad] = '\0';
+
+            ui_append_colored(host_row, sizeof(host_row), left, on == 1 ? COL_GOOD : COL_LABEL);
+            ui_append_colored(host_row, sizeof(host_row), spaces, COL_LABEL);
+            ui_append_colored(host_row, sizeof(host_row), state, state_col);
+            fixed_row(app.module.row == (int)i + MODULE_ACTIONS, host_row);
+        }
     }
-    if (count && visible)
-        fixed_rowf(false, "Showing %u-%u of %u", (unsigned)app.module_top + 1,
-                   (unsigned)app.module_top + (count - (unsigned)app.module_top < (unsigned)visible ?
-                                                 count - (unsigned)app.module_top : (unsigned)visible), count);
-    wrapped_text(ui_str(S_SUPPORT_REBOOT_NOTE), "  ", 2);
-    footer("Up/Down move   A select/toggle   B back");
+    fixed_row(false, "");
+    char hint[128];
+    snprintf(hint, sizeof(hint), "  Showing %d-%u of %u   (Reboot Switch to apply changes)",
+             count ? app.module.top + 1 : 0,
+             (unsigned)app.module.top + visible < count ? (unsigned)app.module.top + visible : count,
+             count);
+    fixed_row(false, hint);
+    footer("Up/Down move   A toggle on/off   B back");
 }
 
 static int log_line_rows(const char *line)
