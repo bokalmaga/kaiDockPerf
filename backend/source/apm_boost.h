@@ -16,6 +16,5 @@ typedef struct {
 } ApmBoostResult;
 
 const char *apm_mode_name(int mode_enum);
-int apm_read_mode(const ApmIo *io, int *out_mode);
 ApmBoostResult apm_enter_boost(const ApmIo *io);
 const ApmIo *apm_io_switch(void);
