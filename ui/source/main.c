@@ -1187,13 +1187,13 @@ static void draw_module(void)
            app.module.backup ? "Saved (restorable)" : "Not saved",
            app.module.backup ? COL_GOOD : COL_BAD);
 
-    const int global = kaihen_ini_global_attach(&app.kaihen_ini);
+        const int global = kaihen_ini_global_attach(&app.kaihen_ini);
     if (!app.kaihen_ini_readable) {
         kv_row("Per-game spoofing", "Unknown (kaihen.ini unreadable)", COL_WARN);
     } else if (global) {
-        kv_row("Per-game spoofing", "Blocked globally (enable below)", COL_WARN);
-    } else {
         kv_row("Per-game spoofing", "Allowed", COL_GOOD);
+    } else {
+        kv_row("Per-game spoofing", "Blocked globally (enable below)", COL_WARN);
     }
 
     fixed_row(false, "");
