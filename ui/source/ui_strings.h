@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui_bars.h"
+
 typedef enum {
     S_APP_TITLE, S_SCREEN_HOME, S_SCREEN_STATUS, S_SCREEN_GAMES,
     S_SCREEN_SETTINGS, S_SCREEN_SUPPORT, S_SCREEN_LOG,
@@ -33,3 +35,5 @@ typedef enum {
 } UiStr;
 
 const char *ui_str(UiStr id);
+void ui_put_colored(const char *text, UiColor role);
+void ui_append_colored(char *out, unsigned size, const char *text, UiColor role);

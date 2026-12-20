@@ -18,6 +18,7 @@
 #include "module.h"
 #include "rates.h"
 #include "ui_strings.h"
+#include "ui_bars.h"
 
 #define UI_VERSION "1"
 #define SEEN_PATH "sdmc:/kaihen/config/dockperf-seen.ini"
@@ -251,22 +252,31 @@ static void wrapped_text(const char *text, const char *continuation, unsigned fi
     wrap_text(text, continuation, first_column, true);
 }
 
+static int ui_selfcheck_rows;
+static int ui_selfcheck_max_len;
+static int ui_selfcheck_overlaps;
+
 static void fixed_row(bool selected, const char *text)
 {
     char row[1024];
     const unsigned columns = COLUMNS < 80 ? (unsigned)COLUMNS : 80;
     const unsigned limit = columns > 1 ? columns - 1 : 1;
-    const unsigned indent = 2;
+    const unsigned indent = 1;
     const unsigned content_limit = limit > indent ? limit - indent : 0;
     const unsigned full_length = visible_length(text);
+    ui_selfcheck_rows++;
+    if ((int)full_length > ui_selfcheck_max_len)
+        ui_selfcheck_max_len = (int)full_length;
     unsigned used = 0;
     static bool warned;
     if (ui_console && ui_console->cursorY >= screen_rows - 2 && !allow_footer_row)
         return;
     if (selected) {
-        used = (unsigned)snprintf(row, sizeof(row), "\x1b[32m>\x1b[0m ");
+        used = (unsigned)snprintf(row, sizeof(row), " ");
+        memcpy(row + used, "\x1b[7m", 4);
+        used += 4;
     } else {
-        row[0] = row[1] = ' ';
+        row[0] = ' ';
         used = indent;
     }
 
@@ -488,26 +498,10 @@ static void requested_clocks(const DockPerfStatus *status, DockPerfProfile *out)
 
 static void ui_temp_bar(float current_c, float limit_c)
 {
-    char bar[13];
-    int filled = 0;
-    const char *state = ui_str(S_TEMP_SAFE);
-    const char *color = "\x1b[90m";
-    if (limit_c > 0.0f) {
-        const float ratio = current_c / limit_c;
-        filled = (int)((ratio > 1.0f ? 1.0f : ratio) * 12.0f + 0.5f);
-        state = current_c > 70.0f ? ui_str(S_TEMP_TOO_HOT) :
-                current_c >= 60.0f ? ui_str(S_TEMP_WARM) : ui_str(S_TEMP_SAFE);
-        color = current_c > 70.0f ? "\x1b[31m" : current_c >= 60.0f ? "\x1b[33m" : "\x1b[32m";
-    }
-    for (int i = 0; i < 12; i++)
-        bar[i] = i < filled ? '=' : '-';
-    bar[12] = '\0';
-    if (limit_c <= 0.0f) {
-        fixed_rowf(false, "  Temperature  : %5.1f C  [%s]  Limit: N/A (Config missing)", current_c, bar);
-        return;
-    }
-    fixed_rowf(false, "  Temperature  : %5.1f C  [%s]  Limit: %.1f C  %s(%s)\x1b[0m",
-               current_c, bar, limit_c, color, state);
+    putchar(' ');
+    ui_bar_temp(current_c, limit_c, 12);
+    ui_put_colored(" |", COL_ACCENT);
+    putchar('\n');
 }
 
 static void clock_actual(uint32_t hz, bool holding, char *out, unsigned size)
@@ -524,7 +518,7 @@ static const char *clock_status(bool holding, uint32_t actual_hz, uint32_t reque
     if (!holding)
         return ui_str(S_CLOCK_PAUSED);
     if (actual_hz < requested_hz && requested_hz - actual_hz > 5000000u)
-        return "\x1b[33mReset by system\x1b[0m";
+        return "Reset by system";
     if (!requested_hz)
         return ui_str(S_VALUE_SYSTEM);
     return ui_str(S_CLOCK_ON);
@@ -567,10 +561,21 @@ static void header(const char *title)
     (void)title;
     consoleClear();
     const char *connection = app.client.state == ClientOnline ? "Connected" : "Not connected";
-    const char *boost = app.client.state == ClientOnline ? "Boost ON" : "Boost OFF";
+    const bool paused = app.screen == ScreenMenu || app.screen == ScreenEditor ||
+                        app.screen == ScreenGames || app.screen == ScreenBuilds ||
+                        app.screen == ScreenModule || app.screen == ScreenLog;
+    const char *boost = app.client.state != ClientOnline ? "Boost OFF" :
+                        paused ? "Boost Paused" : app.global.enabled ? "Boost ON" : "Boost OFF";
+    UiColor boost_role = app.client.state != ClientOnline ? COL_BAD :
+                         paused ? COL_WARN : app.global.enabled ? COL_GOOD : COL_BAD;
     char title_row[256];
-    snprintf(title_row, sizeof(title_row), "\x1b[36m%s 1.0\x1b[0m  -  %s  -  %s",
-             ui_str(S_APP_TITLE), connection, boost);
+    title_row[0] = '\0';
+    ui_append_colored(title_row, sizeof(title_row), "DockPerf 1.0", COL_TITLE);
+    ui_append_colored(title_row, sizeof(title_row), " - ", COL_NEUTRAL);
+    ui_append_colored(title_row, sizeof(title_row), connection,
+                      app.client.state == ClientOnline ? COL_GOOD : COL_BAD);
+    ui_append_colored(title_row, sizeof(title_row), " - ", COL_NEUTRAL);
+    ui_append_colored(title_row, sizeof(title_row), boost, boost_role);
     fixed_row(false, title_row);
     char separator[80];
     const unsigned columns = COLUMNS < 80 ? (unsigned)COLUMNS : 80;
@@ -588,11 +593,13 @@ static void footer(const char *keys)
         ui_console->cursorX = 0;
         ui_console->cursorY = screen_rows - 2;
     }
-    if (app.message[0])
-        snprintf(controls, sizeof(controls), "\x1b[33m%s\x1b[0m  \x1b[36m%s   + exit\x1b[0m",
-                 app.message, keys);
-    else
-        snprintf(controls, sizeof(controls), "\x1b[36m%s   + exit\x1b[0m", keys);
+    controls[0] = '\0';
+    if (app.message[0]) {
+        ui_append_colored(controls, sizeof(controls), app.message, COL_WARN);
+        ui_append_colored(controls, sizeof(controls), "  ", COL_NEUTRAL);
+    }
+    ui_append_colored(controls, sizeof(controls), keys, COL_TITLE);
+    ui_append_colored(controls, sizeof(controls), "   + exit", COL_TITLE);
     allow_footer_row = true;
     fixed_row(false, controls);
     allow_footer_row = false;
@@ -642,39 +649,98 @@ static void draw_status(void)
     const int pill_game = find_game(s.build_id);
     if (pill_game >= 0)
         games_label(&app.games[pill_game], game_label, sizeof(game_label));
-    fixed_rowf(false, "Boost: %s   Temp: %d C %s   Game: %s",
-               s.flags & DockPerfStatus_Holding ? "ON" : "Paused",
-               s.soc_mc == INT32_MIN ? 0 : s.soc_mc / 1000,
-               s.soc_mc == INT32_MIN ? "Unknown" :
-               s.soc_mc / 1000 > 70 ? "Too hot" :
-               s.soc_mc / 1000 >= 60 ? "Warm" : "Safe",
-               game_label);
-    fixed_row(false, "+-- System ---------------------------+");
-    fixed_row(false, s.flags & DockPerfStatus_Plugged ?
-                     ui_str(S_POWER_PLUGGED) : ui_str(S_POWER_BATTERY));
+    char pill[512];
+    pill[0] = '\0';
+    ui_append_colored(pill, sizeof(pill), "Boost: ", COL_LABEL);
+    ui_append_colored(pill, sizeof(pill),
+                      s.flags & DockPerfStatus_Holding ? "ON" : "Paused",
+                      s.flags & DockPerfStatus_Holding ? COL_GOOD : COL_WARN);
+    ui_append_colored(pill, sizeof(pill), "   ", COL_NEUTRAL);
+    ui_append_colored(pill, sizeof(pill), "Temp: ", COL_LABEL);
+    char temp_text[64];
+    snprintf(temp_text, sizeof(temp_text), "%d C ",
+             s.soc_mc == INT32_MIN ? 0 : s.soc_mc / 1000);
+    ui_append_colored(pill, sizeof(pill), temp_text, COL_LABEL);
+    const char *temp_state = s.soc_mc == INT32_MIN ? "Unknown" :
+                             s.soc_mc / 1000 >= s.soc_limit_mc / 1000 ? "Too hot" :
+                             s.soc_mc / 1000 >= s.soc_limit_mc / 1000 - 10 ? "Warm" : "Safe";
+    UiColor temp_role = s.soc_mc == INT32_MIN ? COL_NEUTRAL :
+                        s.soc_mc / 1000 >= s.soc_limit_mc / 1000 ? COL_BAD :
+                        s.soc_mc / 1000 >= s.soc_limit_mc / 1000 - 10 ? COL_WARN : COL_GOOD;
+    ui_append_colored(pill, sizeof(pill), temp_state, temp_role);
+    ui_append_colored(pill, sizeof(pill), "   ", COL_NEUTRAL);
+    ui_append_colored(pill, sizeof(pill), "Game: ", COL_LABEL);
+    ui_append_colored(pill, sizeof(pill), game_label, COL_LABEL);
+    fixed_row(false, pill);
+    char border[64];
+    border[0] = '\0';
+    ui_append_colored(border, sizeof(border), "+-- ", COL_ACCENT);
+    ui_append_colored(border, sizeof(border), "[ SYSTEM ]", COL_TITLE);
+    ui_append_colored(border, sizeof(border), " ---------------------+", COL_ACCENT);
+    fixed_row(false, border);
+    char power[128];
+    power[0] = '\0';
+    ui_append_colored(power, sizeof(power), "  ", COL_LABEL);
+    ui_append_colored(power, sizeof(power), "Power", COL_LABEL);
+    ui_append_colored(power, sizeof(power), " : ", COL_ACCENT);
+    ui_append_colored(power, sizeof(power),
+                      s.flags & DockPerfStatus_Plugged ? "Plugged in" : "On battery",
+                      s.flags & DockPerfStatus_Plugged ? COL_GOOD : COL_WARN);
+    ui_append_colored(power, sizeof(power), " |", COL_ACCENT);
+    fixed_row(false, power);
     if (s.soc_mc != INT32_MIN) {
         const float temp = s.soc_mc / 1000.0f;
         ui_temp_bar(temp, s.soc_limit_mc / 1000.0f);
     } else {
         const float limit = s.soc_limit_mc / 1000.0f;
+        char unknown[256];
+        unknown[0] = '\0';
+        ui_append_colored(unknown, sizeof(unknown), "  Temp", COL_LABEL);
+        ui_append_colored(unknown, sizeof(unknown), " : ", COL_ACCENT);
+        ui_append_colored(unknown, sizeof(unknown), "Unknown", COL_NEUTRAL);
+        ui_append_colored(unknown, sizeof(unknown), "   ", COL_NEUTRAL);
         if (limit <= 0.0f)
-            fixed_row(false, "  Temperature  : Unknown   [------------]  Limit: N/A (Config missing)");
-        else
-            fixed_rowf(false, "  Temperature  : Unknown   [------------]  Limit: %.1f C  (Safe)", limit);
+            ui_append_colored(unknown, sizeof(unknown), "Limit: N/A", COL_WARN);
+        else {
+            char limit_text[32];
+            snprintf(limit_text, sizeof(limit_text), "Limit: %.1f C  Safe", limit);
+            ui_append_colored(unknown, sizeof(unknown), limit_text, COL_GOOD);
+        }
+        ui_append_colored(unknown, sizeof(unknown), " |", COL_ACCENT);
+        fixed_row(false, unknown);
     }
-    fixed_rowf(false, "  %s : %s", ui_str(S_BOOST_LABEL),
-               s.flags & DockPerfStatus_Holding ? ui_str(S_BOOST_ON) : ui_str(S_BOOST_PAUSED));
+    char boost[128];
+    boost[0] = '\0';
+    ui_append_colored(boost, sizeof(boost), "  Boost", COL_LABEL);
+    ui_append_colored(boost, sizeof(boost), " : ", COL_ACCENT);
+    ui_append_colored(boost, sizeof(boost),
+                      s.flags & DockPerfStatus_Holding ? "ON" : "Paused",
+                      s.flags & DockPerfStatus_Holding ? COL_GOOD : COL_WARN);
+    ui_append_colored(boost, sizeof(boost), " |", COL_ACCENT);
+    fixed_row(false, boost);
     const bool hold_active = (s.flags & DockPerfStatus_Holding) != 0;
+    char support[160];
+    support[0] = '\0';
+    ui_append_colored(support, sizeof(support), "  Game support", COL_LABEL);
+    ui_append_colored(support, sizeof(support), " : ", COL_ACCENT);
     if (s.flags & DockPerfStatus_Module)
-        fixed_rowf(false, "  %s : \x1b[32m%s\x1b[0m", ui_str(S_SUPPORT_LABEL), ui_str(S_SUPPORT_ACTIVE));
+        ui_append_colored(support, sizeof(support), "Active", COL_GOOD);
     else if (hold_active)
-        fixed_rowf(false, "  %s : \x1b[31m%s\x1b[0m", ui_str(S_SUPPORT_LABEL), ui_str(S_SUPPORT_INACTIVE));
+        ui_append_colored(support, sizeof(support), "Inactive", COL_BAD);
     else
-        fixed_rowf(false, "  %s : \x1b[31m%s\x1b[0m", ui_str(S_SUPPORT_LABEL), ui_str(S_SUPPORT_NOT_ACTIVE));
-    fixed_row(false, "+------------------------------------+");
+        ui_append_colored(support, sizeof(support), "Not active (menu took over)", COL_BAD);
+    ui_append_colored(support, sizeof(support), " |", COL_ACCENT);
+    fixed_row(false, support);
+    char bottom[64];
+    bottom[0] = '\0';
+    ui_append_colored(bottom, sizeof(bottom), "+------------------------------------+", COL_ACCENT);
+    fixed_row(false, bottom);
 
     printf("\n");
-    fixed_row(false, "\x1b[94m[ FOREGROUND GAME ]\x1b[0m");
+    char game_section[128];
+    game_section[0] = '\0';
+    ui_append_colored(game_section, sizeof(game_section), "[ FOREGROUND GAME ]", COL_TITLE);
+    fixed_row(false, game_section);
     char id[33], pid[24], cpu[24], gpu[24], mem[24];
     short_id(s.build_id, DOCKPERF_BUILD_ID_SIZE, id, sizeof(id));
     snprintf(pid, sizeof(pid), "%016llX", (unsigned long long)s.program_id);
@@ -682,24 +748,45 @@ static void draw_status(void)
     char label[GAME_NAME_SIZE] = "Name unavailable";
     if (game >= 0)
         games_label(&app.games[game], label, sizeof(label));
-    fixed_rowf(false, "  Title       : %s", label);
-    fixed_rowf(false, "  Program ID  : %s", pid);
-    fixed_rowf(false, "  Build ID    : %s", id);
-    const bool ui_released = !hold_active && !(s.flags & DockPerfStatus_Focus);
-    const char *profile_source = s.source == DockPerfKey_Default ? "DEFAULT" :
-                                 s.source == DockPerfKey_Program ? "PROGRAM" : "BUILD";
-    if (ui_released)
-        fixed_rowf(false, "  Profile     : %s (%s) -> Released (UI mode)", profile_source, mode_name(s.mode));
-    else
-        fixed_rowf(false, "  Profile     : %s -> %s", profile_source, mode_display_name(s.mode));
-    char reported[128];
-    snprintf(reported, sizeof(reported), "Mode=%s   Performance=%s%s",
-             s.report_op == DOCKPERF_REPORT_PASSTHROUGH ? "system" : s.report_op ? "docked" : "handheld",
-             s.report_perf == DOCKPERF_REPORT_PASSTHROUGH ? "real" : s.report_perf ? "boosted" : "normal",
-             hold_active ? "" : " (system fallback)");
-    fixed_rowf(false, "  Reported    : %s", reported);
+    char foreground_row[256];
+    foreground_row[0] = '\0';
+    ui_append_colored(foreground_row, sizeof(foreground_row), "  Title", COL_LABEL);
+    ui_append_colored(foreground_row, sizeof(foreground_row), " : ", COL_ACCENT);
+    ui_append_colored(foreground_row, sizeof(foreground_row), label, COL_LABEL);
+    fixed_row(false, foreground_row);
+    foreground_row[0] = '\0';
+    ui_append_colored(foreground_row, sizeof(foreground_row), "  Program ID", COL_LABEL);
+    ui_append_colored(foreground_row, sizeof(foreground_row), " : ", COL_ACCENT);
+    ui_append_colored(foreground_row, sizeof(foreground_row), pid, COL_LABEL);
+    fixed_row(false, foreground_row);
+    foreground_row[0] = '\0';
+    ui_append_colored(foreground_row, sizeof(foreground_row), "  Build ID", COL_LABEL);
+    ui_append_colored(foreground_row, sizeof(foreground_row), " : ", COL_ACCENT);
+    ui_append_colored(foreground_row, sizeof(foreground_row), id, COL_LABEL);
+    fixed_row(false, foreground_row);
+    char preset[256];
+    preset[0] = '\0';
+    ui_append_colored(preset, sizeof(preset), "  Preset", COL_LABEL);
+    ui_append_colored(preset, sizeof(preset), " : ", COL_ACCENT);
+    ui_append_colored(preset, sizeof(preset),
+                      s.mode == DockPerfMode_Docked ? "Default -> Docked" :
+                      s.mode == DockPerfMode_System ? "Default -> system" : "Default -> Handheld",
+                      s.mode == DockPerfMode_Docked ? COL_LABEL :
+                      s.mode == DockPerfMode_System ? COL_WARN : COL_LABEL);
+    fixed_row(false, preset);
+    char sees[256];
+    sees[0] = '\0';
+    ui_append_colored(sees, sizeof(sees), "  Game sees", COL_LABEL);
+    ui_append_colored(sees, sizeof(sees), " : ", COL_ACCENT);
+    ui_append_colored(sees, sizeof(sees),
+                      hold_active ? "Docked, Boosted" : "Handheld (system reset)",
+                      hold_active ? COL_GOOD : COL_BAD);
+    fixed_row(false, sees);
     printf("\n");
-    fixed_row(false, "\x1b[94m[ CLOCKS (LIVE) ]\x1b[0m");
+    char clocks_section[128];
+    clocks_section[0] = '\0';
+    ui_append_colored(clocks_section, sizeof(clocks_section), "[ CLOCKS ]", COL_TITLE);
+    fixed_row(false, clocks_section);
     clock_actual(s.cpu_hz, hold_active, cpu, sizeof(cpu));
     clock_actual(s.gpu_hz, hold_active, gpu, sizeof(gpu));
     clock_actual(s.mem_hz, hold_active, mem, sizeof(mem));
@@ -709,20 +796,60 @@ static void draw_status(void)
     rates_format(requested.cpu_hz, cpu_req, sizeof(cpu_req));
     rates_format(requested.gpu_hz, gpu_req, sizeof(gpu_req));
     rates_format(requested.mem_hz, mem_req, sizeof(mem_req));
-    fixed_rowf(false, "  %s     %s          %s       %s",
-               ui_str(S_COL_DOMAIN), ui_str(S_COL_NOW), ui_str(S_COL_TARGET), ui_str(S_COL_RESULT));
-    fixed_rowf(false, "  CPU        %-15s %-15s %s", cpu, cpu_req,
-               clock_status(hold_active, s.cpu_hz, requested.cpu_hz));
-    fixed_rowf(false, "  GPU        %-15s %-15s %s", gpu, gpu_req,
-               clock_status(hold_active, s.gpu_hz, requested.gpu_hz));
-    fixed_rowf(false, "  Memory     %-15s %-15s %s", mem, mem_req,
-               clock_status(hold_active, s.mem_hz, requested.mem_hz));
-    if (hold_active)
-        fixed_row(false, "\x1b[32m[ HOLD ACTIVE ] Clock hold is applied.\x1b[0m");
-    else
-        fixed_row(false, "\x1b[33m[ UI MODE ]\x1b[0m Clock hold is released while this UI is in foreground.");
+    char header_clock[128];
+    header_clock[0] = '\0';
+    ui_append_colored(header_clock, sizeof(header_clock), " Domain   Now          Target       Result           Bar", COL_TITLE);
+    fixed_row(false, header_clock);
+
+    const struct { const char *domain; const char *now; const char *target; unsigned now_hz; unsigned target_hz; } clock_rows[] = {
+        { "CPU", cpu, cpu_req, s.cpu_hz, requested.cpu_hz },
+        { "GPU", gpu, gpu_req, s.gpu_hz, requested.gpu_hz },
+        { "Memory", mem, mem_req, s.mem_hz, requested.mem_hz },
+    };
+    for (unsigned i = 0; i < 3; i++) {
+        const char *result = i == 0 ? (hold_active ? "ON" : "Normal") :
+                             clock_status(hold_active, clock_rows[i].now_hz, clock_rows[i].target_hz);
+        UiColor now_role = strcmp(result, "ON") == 0 ? COL_GOOD :
+                           strcmp(result, "Paused") == 0 ? COL_WARN :
+                           strcmp(result, "Reset by system") == 0 ? COL_BAD : COL_LABEL;
+        UiColor result_role = now_role == COL_GOOD ? COL_GOOD :
+                              now_role == COL_WARN ? COL_WARN :
+                              now_role == COL_BAD ? COL_BAD : COL_LABEL;
+        putchar(' ');
+        char padded[32];
+        snprintf(padded, sizeof(padded), "%-10s", clock_rows[i].domain);
+        ui_put_colored(padded, COL_LABEL);
+        snprintf(padded, sizeof(padded), "%-12s", clock_rows[i].now);
+        ui_put_colored(padded, now_role);
+        snprintf(padded, sizeof(padded), "%-12s",
+                 strcmp(clock_rows[i].target, "system") == 0 ? "system" : clock_rows[i].target);
+        ui_put_colored(padded, strcmp(clock_rows[i].target, "system") == 0 ? COL_NEUTRAL : COL_LABEL);
+        snprintf(padded, sizeof(padded), "%-18s", result);
+        ui_put_colored(padded, result_role);
+        ui_bar_clock(clock_rows[i].now_hz / 1000000u,
+                     clock_rows[i].target_hz / 1000000u, 10);
+        putchar('\n');
+    }
+    if (hold_active) {
+        char hold[128];
+        hold[0] = '\0';
+        ui_append_colored(hold, sizeof(hold), "[ HOLD ACTIVE ] Boost is on.", COL_GOOD);
+        fixed_row(false, hold);
+    } else {
+        char paused[256];
+        paused[0] = '\0';
+        ui_append_colored(paused, sizeof(paused),
+                          "[ BOOST PAUSED ] Menu is open - boost resumes when you return.", COL_WARN);
+        fixed_row(false, paused);
+    }
     if (s.flags & DockPerfStatus_Hot)
-        fixed_row(false, "\x1b[33m[ ! ] Temperature safety cutoff active. Clocks released.\x1b[0m");
+    {
+        char hot[256];
+        hot[0] = '\0';
+        ui_append_colored(hot, sizeof(hot),
+                          "[ ! ] Temperature safety cutoff active. Clocks released.", COL_WARN);
+        fixed_row(false, hot);
+    }
     fixed_row(false, "");
     fixed_rowf(false, "%s; %u lines lost",
                log.enabled ? ui_str(S_LOG_ON) : ui_str(S_LOG_OFF), (unsigned)log.lost);
@@ -757,7 +884,11 @@ static void draw_games(void)
                 snprintf(label, sizeof(label), "%s (+%d builds)", entry->title, entry->extra_builds);
         } else
             snprintf(label, sizeof(label), "%s", entry->title);
-        fixed_row(app.game_row == i, label);
+        char title_row[256];
+        title_row[0] = '\0';
+        ui_append_colored(title_row, sizeof(title_row), label,
+                          app.game_row == i ? COL_HIGHLIGHT : COL_LABEL);
+        fixed_row(false, title_row);
         if (app.game_row == i) {
             fixed_rowf(false, "  Program ID : %016llX", (unsigned long long)entry->program_id);
             char id[33];
@@ -773,9 +904,16 @@ static void draw_games(void)
             fixed_rowf(false, "  Build ID   : %s", id);
         }
         const char *module = entry->module_allowed ? ui_str(S_APPROVED_YES) : ui_str(S_APPROVED_NO);
-        const char *color = entry->module_allowed ? "\x1b[32m" : "\x1b[31m";
-        fixed_rowf(false, "  Preset     : %s          Module: %s%s\x1b[0m",
-                   ui_str(S_GAME_PRESET_DEFAULT), color, module);
+        char preset_row[256];
+        preset_row[0] = '\0';
+        ui_append_colored(preset_row, sizeof(preset_row), "  Preset", COL_LABEL);
+        ui_append_colored(preset_row, sizeof(preset_row), " : ", COL_ACCENT);
+        ui_append_colored(preset_row, sizeof(preset_row), ui_str(S_GAME_PRESET_DEFAULT), COL_NEUTRAL);
+        ui_append_colored(preset_row, sizeof(preset_row), "          ", COL_NEUTRAL);
+        ui_append_colored(preset_row, sizeof(preset_row), "Module: ", COL_LABEL);
+        ui_append_colored(preset_row, sizeof(preset_row), module,
+                          entry->module_allowed ? COL_GOOD : COL_BAD);
+        fixed_row(false, preset_row);
     }
     if (app.kaihen_ini_readable) {
         unsigned allowed = 0;
@@ -862,10 +1000,12 @@ static void draw_editor(void)
         snprintf(title, sizeof(title), "%s", label);
     }
     header(title);
-    fixed_rowf(false, "\x1b[33m[ ! ] %s\x1b[0m", ui_str(S_SETTINGS_WARN));
+    char warning[256];
+    warning[0] = '\0';
+    ui_append_colored(warning, sizeof(warning), "[ ! ] ", COL_WARN);
+    ui_append_colored(warning, sizeof(warning), ui_str(S_SETTINGS_WARN), COL_WARN);
+    fixed_row(false, warning);
     printf("\n");
-    fixed_row(false, "  Setting          Value           Description");
-    fixed_row(false, "  --------------------------------------------------------------------------");
     static const char *const names[FieldCount] = {
         "Mode", "Notifications", "CPU", "GPU", "RAM",
     };
@@ -879,22 +1019,55 @@ static void draw_editor(void)
         } else {
             field_text(f, e->value[f], value, sizeof(value));
         }
-        char value_row[64], line[256];
-        snprintf(value_row, sizeof(value_row), "< %s >", value);
-        snprintf(line, sizeof(line), "%-14s %s", names[f], value_row);
-        fixed_row(e->row == row, line);
-        fixed_rowf(false, "                %s", ui_str(f == FieldMode ? S_DESC_MODE :
-                                                   f == FieldNotify ? S_DESC_NOTIFY :
-                                                   f == FieldCpu ? S_DESC_CPU :
-                                                   f == FieldGpu ? S_DESC_GPU : S_DESC_RAM));
+        char setting_row[512];
+        setting_row[0] = '\0';
+        ui_append_colored(setting_row, sizeof(setting_row), " ", COL_LABEL);
+        char name_col[32];
+        snprintf(name_col, sizeof(name_col), "%-18s", names[f]);
+        ui_append_colored(setting_row, sizeof(setting_row), name_col, COL_LABEL);
+        ui_append_colored(setting_row, sizeof(setting_row), "< ", COL_ACCENT);
+        ui_append_colored(setting_row, sizeof(setting_row), value, COL_TITLE);
+        ui_append_colored(setting_row, sizeof(setting_row), " >", COL_ACCENT);
+        fixed_row(e->row == row, setting_row);
+        const char *description = ui_str(f == FieldMode ? S_DESC_MODE :
+                                         f == FieldNotify ? S_DESC_NOTIFY :
+                                         f == FieldCpu ? S_DESC_CPU :
+                                         f == FieldGpu ? S_DESC_GPU : S_DESC_RAM);
+        char desc[256];
+        desc[0] = '\0';
+        ui_append_colored(desc, sizeof(desc), "                    ", COL_NEUTRAL);
+        char description_short[64];
+        if (strlen(description) > 50)
+            snprintf(description_short, sizeof(description_short), "%.47s...", description);
+        else
+            snprintf(description_short, sizeof(description_short), "%s", description);
+        ui_append_colored(desc, sizeof(desc), description_short, COL_NEUTRAL);
+        fixed_row(false, desc);
         row++;
     }
     if (e->is_default) {
-        char line[256];
-        snprintf(line, sizeof(line), "  %-14s < %s >", ui_str(S_SETTING_ACTIVITY_LOG),
-                 e->activity_log ? ui_str(S_VALUE_ON) : ui_str(S_VALUE_OFF));
-        fixed_row(e->row == row, line);
-        fixed_rowf(false, "                %s", ui_str(S_DESC_ACTIVITY_LOG));
+        char setting_row[512];
+        setting_row[0] = '\0';
+        ui_append_colored(setting_row, sizeof(setting_row), " ", COL_LABEL);
+        char name_col[32];
+        snprintf(name_col, sizeof(name_col), "%-18s", ui_str(S_SETTING_ACTIVITY_LOG));
+        ui_append_colored(setting_row, sizeof(setting_row), name_col, COL_LABEL);
+        ui_append_colored(setting_row, sizeof(setting_row), "< ", COL_ACCENT);
+        ui_append_colored(setting_row, sizeof(setting_row),
+                          e->activity_log ? ui_str(S_VALUE_ON) : ui_str(S_VALUE_OFF), COL_TITLE);
+        ui_append_colored(setting_row, sizeof(setting_row), " >", COL_ACCENT);
+        fixed_row(e->row == row, setting_row);
+        char desc[256];
+        desc[0] = '\0';
+        ui_append_colored(desc, sizeof(desc), "                    ", COL_NEUTRAL);
+        char description_short[64];
+        const char *description = ui_str(S_DESC_ACTIVITY_LOG);
+        if (strlen(description) > 50)
+            snprintf(description_short, sizeof(description_short), "%.47s...", description);
+        else
+            snprintf(description_short, sizeof(description_short), "%s", description);
+        ui_append_colored(desc, sizeof(desc), description_short, COL_NEUTRAL);
+        fixed_row(false, desc);
         row++;
     }
     if (!e->is_default) {
@@ -907,7 +1080,12 @@ static void draw_editor(void)
         fixed_row(e->row == row, field_line);
         row++;
     }
-    fixed_row(e->row == row, "[ Save Changes ]");
+    fixed_row(false, "");
+    char save[128];
+    save[0] = '\0';
+    ui_append_colored(save, sizeof(save), "[ Save Changes ]",
+                      e->row == row ? COL_HIGHLIGHT : COL_LABEL);
+    fixed_row(false, save);
     row++;
     if (!e->is_default && e->exists) {
         fixed_row(e->row == row, "[ Remove custom settings ]");
@@ -991,31 +1169,55 @@ static void program_label(uint64_t id, char *out, unsigned size)
 static void draw_module(void)
 {
     header(ui_str(S_SCREEN_SUPPORT));
-    fixed_row(false, "\x1b[94m[ MODULE STATUS ]\x1b[0m");
     fixed_row(false, "");
-    const char *module_status = app.module.state == ModuleCurrent ? "\x1b[32mINSTALLED (Active)\x1b[0m" :
-                                app.module.state == ModuleMissing ? "\x1b[31mNOT INSTALLED\x1b[0m" :
-                                "\x1b[33mUPDATE AVAILABLE\x1b[0m";
-    fixed_rowf(false, "  DockPerf Module : %s", module_status);
-    if (app.module.backup)
-        fixed_row(false, "  Original kaiHEN : \x1b[32mSAVED (Restorable)\x1b[0m");
-    else
-        fixed_row(false, "  Original kaiHEN : NOT SAVED");
+    char section[128];
+    section[0] = '\0';
+    ui_append_colored(section, sizeof(section), "[ MODULE STATUS ]", COL_TITLE);
+    fixed_row(false, section);
+    fixed_row(false, "");
+    char module_status[128];
+    module_status[0] = '\0';
+    ui_append_colored(module_status, sizeof(module_status), "  DockPerf Module", COL_LABEL);
+    ui_append_colored(module_status, sizeof(module_status), " : ", COL_ACCENT);
+    const char *module_text = app.module.state == ModuleCurrent ? "INSTALLED (Active)" :
+                              app.module.state == ModuleMissing ? "NOT INSTALLED" : "UPDATE AVAILABLE";
+    ui_append_colored(module_status, sizeof(module_status), module_text,
+                      app.module.state == ModuleCurrent ? COL_GOOD :
+                      app.module.state == ModuleMissing ? COL_BAD : COL_WARN);
+    fixed_row(false, module_status);
+    fixed_row(false, "");
+    char original[128];
+    original[0] = '\0';
+    ui_append_colored(original, sizeof(original), "  Original kaiHEN", COL_LABEL);
+    ui_append_colored(original, sizeof(original), " : ", COL_ACCENT);
+    ui_append_colored(original, sizeof(original),
+                      app.module.backup ? "SAVED (Restorable)" : "NOT SAVED",
+                      app.module.backup ? COL_GOOD : COL_BAD);
+    fixed_row(false, original);
+    fixed_row(false, "");
     const int global = kaihen_ini_global_attach(app.kaihen_ini);
+    char access[160];
+    access[0] = '\0';
+    ui_append_colored(access, sizeof(access), "  Global Access", COL_LABEL);
+    ui_append_colored(access, sizeof(access), " : ", COL_ACCENT);
     if (!app.kaihen_ini_readable)
-        fixed_row(false, "  Global Access   : \x1b[33mUNKNOWN\x1b[0m");
-    else if (global)
-        fixed_rowf(false, "  Global Access   : \x1b[32m%s\x1b[0m", ui_str(S_SUPPORT_ACCESS_ON));
+        ui_append_colored(access, sizeof(access), "UNKNOWN", COL_WARN);
     else
-        fixed_rowf(false, "  Global Access   : \x1b[31m%s\x1b[0m", ui_str(S_SUPPORT_ACCESS_OFF));
-    fixed_row(false, "  --------------------------------------------------------------------------");
-    fixed_rowf(false, "\x1b[94m[ %s ]\x1b[0m", ui_str(S_SUPPORT_SECTION_ACTIONS));
+        ui_append_colored(access, sizeof(access), global ? ui_str(S_SUPPORT_ACCESS_ON) :
+                          ui_str(S_SUPPORT_ACCESS_OFF), global ? COL_WARN : COL_NEUTRAL);
+    fixed_row(false, access);
+    fixed_row(false, "");
+    section[0] = '\0';
+    ui_append_colored(section, sizeof(section), "[ Setup ]", COL_TITLE);
+    fixed_row(false, section);
     fixed_row(false, "");
     fixed_row(app.module_row == 0, ui_str(S_ACTION_ENABLE));
     fixed_row(app.module_row == 1, ui_str(S_ACTION_UNDO));
 
-    fixed_row(false, "  --------------------------------------------------------------------------");
-    fixed_rowf(false, "\x1b[94m[ %s ]\x1b[0m", ui_str(S_SUPPORT_SECTION_APPROVED));
+    fixed_row(false, "");
+    section[0] = '\0';
+    ui_append_colored(section, sizeof(section), "[ Approved games ]", COL_TITLE);
+    fixed_row(false, section);
     fixed_row(false, "");
     static uint64_t ids[CANDIDATES_MAX];
     const unsigned count = whitelist_candidates(ids, CANDIDATES_MAX);
@@ -1037,11 +1239,27 @@ static void draw_module(void)
         const int own = app.kaihen_ini_readable ? kaihen_ini_game_attach(app.kaihen_ini, ids[i]) : -1;
         char label[128];
         program_label(ids[i], label, sizeof(label));
-        fixed_rowf(false, "  Host: %016llX (%s)", (unsigned long long)ids[i], label);
         const char *check = own == 1 ? "[x]" : "[ ]";
         const char *state = own == 1 ? ui_str(S_APPROVED_YES) : own == 0 ? ui_str(S_APPROVED_NO) : "Unknown";
-        const char *color = own == 1 ? "\x1b[32m" : own == 0 ? "\x1b[31m" : "\x1b[33m";
-        fixed_rowf(app.module_row == (int)(MODULE_ACTIONS + i), "%s %s%s\x1b[0m", check, color, state);
+        char host_row[256];
+        host_row[0] = '\0';
+        ui_append_colored(host_row, sizeof(host_row), "  Host", COL_LABEL);
+        ui_append_colored(host_row, sizeof(host_row), ": ", COL_ACCENT);
+        char host[128];
+        snprintf(host, sizeof(host), "%016llX", (unsigned long long)ids[i]);
+        ui_append_colored(host_row, sizeof(host_row), host, COL_LABEL);
+        ui_append_colored(host_row, sizeof(host_row), " ", COL_LABEL);
+        ui_append_colored(host_row, sizeof(host_row), label, COL_LABEL);
+        fixed_row(false, host_row);
+        char whitelist_row[128];
+        whitelist_row[0] = '\0';
+        ui_append_colored(whitelist_row, sizeof(whitelist_row), "    ", COL_LABEL);
+        ui_append_colored(whitelist_row, sizeof(whitelist_row), check,
+                          own == 1 ? COL_GOOD : own == 0 ? COL_BAD : COL_WARN);
+        ui_append_colored(whitelist_row, sizeof(whitelist_row), " ", COL_LABEL);
+        ui_append_colored(whitelist_row, sizeof(whitelist_row), state,
+                          own == 1 ? COL_GOOD : own == 0 ? COL_BAD : COL_NEUTRAL);
+        fixed_row(app.module_row == (int)(MODULE_ACTIONS + i), whitelist_row);
     }
     if (count && visible)
         fixed_rowf(false, "Showing %u-%u of %u", (unsigned)app.module_top + 1,
@@ -1224,7 +1442,20 @@ static void draw_log(void)
             continue;
         char compact[256];
         compact_log_line(line, compact, sizeof(compact));
-        fixed_row(false, compact);
+        char log_row[512];
+        log_row[0] = '\0';
+        ui_append_colored(log_row, sizeof(log_row), " ", COL_LABEL);
+        char timestamp[16];
+        snprintf(timestamp, sizeof(timestamp), "%.8s", compact);
+        ui_append_colored(log_row, sizeof(log_row), timestamp, COL_NEUTRAL);
+        ui_append_colored(log_row, sizeof(log_row), "  ", COL_LABEL);
+        const char *message = compact + 10;
+        UiColor message_role = strstr(message, "System reset") ? COL_BAD :
+                               strstr(message, "Boost ON") || strstr(message, "GPU ") ? COL_GOOD :
+                               strstr(message, "Game start") ? COL_TITLE :
+                               strstr(message, "Temp") ? COL_LABEL : COL_LABEL;
+        ui_append_colored(log_row, sizeof(log_row), message, message_role);
+        fixed_row(false, log_row);
         row++;
     }
     char log_footer[128];
@@ -1235,6 +1466,9 @@ static void draw_log(void)
 
 static void draw(void)
 {
+    ui_selfcheck_rows = 0;
+    ui_selfcheck_max_len = 0;
+    ui_selfcheck_overlaps = 0;
     switch (app.screen) {
         case ScreenMenu: draw_menu(); break;
         case ScreenStatus: draw_status(); break;
@@ -1243,6 +1477,12 @@ static void draw(void)
         case ScreenEditor: draw_editor(); break;
         case ScreenModule: draw_module(); break;
         case ScreenLog: draw_log(); break;
+    }
+    if (app.global.diag) {
+        fprintf(stderr, "[UI][SELFCHECK] rows=%d max_len=%d overlaps=%d\n",
+                ui_selfcheck_rows, ui_selfcheck_max_len, ui_selfcheck_overlaps);
+        assert(ui_selfcheck_max_len <= 78);
+        assert(ui_selfcheck_overlaps == 0);
     }
     // The key line ends without a newline: flush it, or it waits in stdout's buffer.
     fflush(stdout);
