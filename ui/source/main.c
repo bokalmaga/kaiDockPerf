@@ -1764,44 +1764,34 @@ static void input(u64 down)
                 app.build_row = (app.build_row + count - 1) % count;
             if (count && (down & HidNpadButton_AnyDown))
                 app.build_row = (app.build_row + 1) % count;
-            if (count && (down & HidNpadButton_A)) {
-                int row = 0;
-                for (unsigned i = 0; i < app.game_count; i++) {
-                    if (app.games[i].program_id == app.game_program_id && row++ == app.build_row) {
-                        open_editor((int)i);
-                        break;
-                    }
-                }
-            }
-                        if (count && (down & HidNpadButton_X)) {
-                int row = 0;
-                for (unsigned i = 0; i < app.game_count; i++) {
-                    if (app.games[i].program_id == app.game_program_id && row++ == app.build_row) {
-                        if (delete_seen_build(app.games[i].build_id)) {
-                            say("Removed old build.");
-                            int remaining = 0;
-                            for (unsigned j = 0; j < app.game_count; j++)
-                                remaining += app.games[j].program_id == app.game_program_id;
-                            if (remaining <= 1) {
-                                app.game_row = 0;
-                                app.screen = ScreenGames;
-                            } else if (app.build_row >= remaining) {
-                                app.build_row = remaining - 1;
-                            }
-                        } else {
-                            say("Could not remove build.");
-                        }
-                        break;
-                    }
-                }
-            }
+                   if (count && (down & (HidNpadButton_A | HidNpadButton_X))) {
+           int row = 0;
+           for (unsigned i = 0; i < app.game_count; i++) {
+               if (app.games[i].program_id != app.game_program_id || row++ != app.build_row)
+                   continue;
+               if (down & HidNpadButton_A) {
+                   open_editor((int)i);
+               } else if (delete_seen_build(app.games[i].build_id)) {
+                   say("Removed old build.");
+                   if (--count <= 1) {
+                       app.game_row = 0;
+                       app.screen = ScreenGames;
+                   } else if (app.build_row >= count) {
+                       app.build_row = count - 1;
+                   }
+               } else {
+                   say("Could not remove build.");
+               }
+               break;
+           }
+       }
 
             if (down & HidNpadButton_B)
                 app.screen = ScreenGames;
             break;
         }
         case ScreenEditor: editor_input(down); break;
-        case ScreenModule: module_input(down); break;
+        case ScreenMe: module_input(down); break;
         case ScreenLog: {
             const int visible = ROWS - 5;
             const int bottom = app.log_count > (unsigned)visible ?
