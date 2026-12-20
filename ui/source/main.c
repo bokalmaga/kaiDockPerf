@@ -500,6 +500,7 @@ static void ui_temp_bar(float current_c, float limit_c)
 {
     putchar(' ');
     ui_bar_temp(current_c, limit_c, 12);
+    ui_put_colored(" |", COL_ACCENT);
     putchar('\n');
 }
 
@@ -685,6 +686,7 @@ static void draw_status(void)
     ui_append_colored(power, sizeof(power),
                       s.flags & DockPerfStatus_Plugged ? "Plugged in" : "On battery",
                       s.flags & DockPerfStatus_Plugged ? COL_GOOD : COL_WARN);
+    ui_append_colored(power, sizeof(power), " |", COL_ACCENT);
     fixed_row(false, power);
     if (s.soc_mc != INT32_MIN) {
         const float temp = s.soc_mc / 1000.0f;
@@ -704,6 +706,7 @@ static void draw_status(void)
             snprintf(limit_text, sizeof(limit_text), "Limit: %.1f C  Safe", limit);
             ui_append_colored(unknown, sizeof(unknown), limit_text, COL_GOOD);
         }
+        ui_append_colored(unknown, sizeof(unknown), " |", COL_ACCENT);
         fixed_row(false, unknown);
     }
     char boost[128];
@@ -713,6 +716,7 @@ static void draw_status(void)
     ui_append_colored(boost, sizeof(boost),
                       s.flags & DockPerfStatus_Holding ? "ON" : "Paused",
                       s.flags & DockPerfStatus_Holding ? COL_GOOD : COL_WARN);
+    ui_append_colored(boost, sizeof(boost), " |", COL_ACCENT);
     fixed_row(false, boost);
     const bool hold_active = (s.flags & DockPerfStatus_Holding) != 0;
     char support[160];
@@ -725,6 +729,7 @@ static void draw_status(void)
         ui_append_colored(support, sizeof(support), "Inactive", COL_BAD);
     else
         ui_append_colored(support, sizeof(support), "Not active (menu took over)", COL_BAD);
+    ui_append_colored(support, sizeof(support), " |", COL_ACCENT);
     fixed_row(false, support);
     char bottom[64];
     bottom[0] = '\0';
