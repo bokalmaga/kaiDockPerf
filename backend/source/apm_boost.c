@@ -17,14 +17,6 @@ const char *apm_mode_name(int m)
     return "UNKNOWN";
 }
 
-int apm_read_mode(const ApmIo *io, int *out_mode)
-{
-    if (!io || !io->get_mode || !out_mode)
-        return -1;
-    *out_mode = -1;
-    return io->get_mode(out_mode);
-}
-
 ApmBoostResult apm_enter_boost(const ApmIo *io)
 {
     ApmBoostResult r;
