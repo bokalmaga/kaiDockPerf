@@ -16,12 +16,12 @@ static int apm_io_get_mode(int *out_mode)
 
 static int apm_io_set_boost(void)
 {
-    return (int)apmSetPerformanceMode(ApmPerformanceMode_Boost);
+    return (int)apmSetPerformanceConfiguration(ApmPerformanceMode_Boost, 0x00020004);
 }
 
 static int apm_io_set_normal(void)
 {
-    return (int)apmSetPerformanceMode(ApmPerformanceMode_Normal);
+    return (int)apmSetPerformanceConfiguration(ApmPerformanceMode_Normal, 0x00010000);
 }
 
 const ApmIo *apm_io_switch(void)
