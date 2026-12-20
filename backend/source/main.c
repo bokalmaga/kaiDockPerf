@@ -81,6 +81,7 @@ typedef struct {
 typedef struct {
     Mutex lock;
     Config config;
+    bool config_dirty;
     DockPerfStatus status;
     RateTable rates[ClockCount];
     Launch launch;
@@ -504,8 +505,10 @@ if (!ok)
 rc = command == DockPerfCommand_DeleteProfile ? ResultNotFound : ResultBadInput;
 else if (!config_save(CONFIG_PATH, &next))
 rc = ResultIo;
-else
+else {
 shared.config = next;
+shared.config_dirty = true;
+}
 mutexUnlock(&shared.lock);
 *output_size = 0;
 return rc;
@@ -741,10 +744,31 @@ u64 last_line_ms = 0, elapsed_ms = 0, previous_ms = 0;
 u64 last_pid = 0;
 int last_state = -1;
 bool relog = true;
+bool have_stat = false;
+struct stat last_stat = { 0 };
 const u64 start_tick = armGetSystemTick();
 for (;;) {
+// Only re-read and re-parse dockperf.ini from SD when the file changed on disk or IPC marked it dirty.
+struct stat st;
+const bool stat_ok = stat(CONFIG_PATH, &st) == 0;
+const bool file_changed = !have_stat || stat_ok != (last_stat.st_size >= 0) ||
+(stat_ok && (st.st_mtime != last_stat.st_mtime || st.st_size != last_stat.st_size)) ||
+access(CONFIG_PATH ".tmp", F_OK) == 0;
+mutexLock(&shared.lock);
+const bool dirty = shared.config_dirty;
+shared.config_dirty = false;
+if (dirty)
+config = shared.config;
+mutexUnlock(&shared.lock);
+if (file_changed) {
 config_load(CONFIG_PATH, &config, &report);
-const bool changed = config_changed(&config, &report, &previous, &previous_report);
+have_stat = true;
+if (stat_ok)
+last_stat = st;
+else
+last_stat.st_size = -1;
+}
+const bool changed = dirty || config_changed(&config, &report, &previous, &previous_report);
 if (changed || relog) {
 // The line that turns logging off is still logged, as is the one that turns it on.
 log_config(config.global.log || previous.global.log ? sink->stage : discard, &config, &report,
@@ -781,8 +805,10 @@ connect_service(&services->ldr, ldrDmntInitialize, "ldr_dmnt", log, elapsed_ms);
 connect_service(&services->ro, initialize_ro, "ro_dmnt", log, elapsed_ms);
 connect_clocks(services);
 mutexLock(&shared.lock);
-for (int i = 0; i < ClockCount; i++)
+for (int i = 0; i < ClockCount; i++) {
+if (logging || !shared.rates[i].valid)
 log_rates(log, services, i, &shared.rates[i], elapsed_ms);
+}
 mutexUnlock(&shared.lock);
 // The application, and a new launch.
 u64 pid = 0, program_id = 0;
@@ -812,14 +838,14 @@ shared.launch.identified = true;
 mutexUnlock(&shared.lock);
 if (snapshot.identified) {
 seen_add(&seen, snapshot.build_id, program_id);
-save
-_seen(&seen);
+save_seen(&seen);
 }
 }
 last_pid = pid;
 }
 memset(line_buffer, 0, sizeof(line_buffer));
-FILE *line = fmemopen(line_buffer, sizeof(line_buffer) - 1, "w");
+FILE *line = fmemopen(line_buffer, sizeof(line_
+buffer) - 1, "w");
 FILE *out = line ? line : log;
 fprintf(out, "t_ms=%" PRIu64 " gap_ms=%" PRIu64, (uint64_t)elapsed_ms, (uint64_t)(elapsed_ms - previous_ms));
 if (pid)
@@ -866,7 +892,7 @@ memcpy(rates, shared.rates, sizeof(rates));
 mutexUnlock(&shared.lock);
 if (!enabled || !pid) {
 if (hold_active(&hold)) {
-hold_release(out, &io, &hold, real_docked, !enabled ? "disabled" : "exit");
+hold_release(out, &io, apm_io_switch(), &hold, real_docked, !enabled ? "disabled" : "exit");
 event = true;
 }
 if (!pid)
