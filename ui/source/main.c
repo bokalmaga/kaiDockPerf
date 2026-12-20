@@ -411,6 +411,26 @@ static void ui_temp_bar(float current_c, float limit_c)
                current_c, bar, limit_c, color, state);
 }
 
+static void clock_actual(uint32_t hz, bool holding, char *out, unsigned size)
+{
+    if (!holding && !hz) {
+        snprintf(out, size, "Idle");
+        return;
+    }
+    rates_format(hz, out, size);
+}
+
+static const char *clock_status(bool holding, uint32_t actual_hz, uint32_t requested_hz)
+{
+    if (!holding)
+        return "Idle (UI Focus)";
+    if (actual_hz < requested_hz && requested_hz - actual_hz > 5000000u)
+        return "\x1b[33mOverridden\x1b[0m";
+    if (!requested_hz)
+        return "System";
+    return "Held";
+}
+
 // Names the games KaiVesper's folders did not from the system's titles. A host's title is not the
 // game it ran, so do not use a KaiVesper host's title as a game name.
 static void name_from_system(void)
@@ -547,9 +567,10 @@ static void draw_status(void)
     fixed_rowf(false, "  Reported    : %s", reported);
     printf("\n");
     fixed_row(false, "\x1b[94m[ CLOCKS (LIVE) ]\x1b[0m");
-    rates_format(s.cpu_hz, cpu, sizeof(cpu));
-    rates_format(s.gpu_hz, gpu, sizeof(gpu));
-    rates_format(s.mem_hz, mem, sizeof(mem));
+    const bool hold_active = (s.flags & DockPerfStatus_Holding) != 0;
+    clock_actual(s.cpu_hz, hold_active, cpu, sizeof(cpu));
+    clock_actual(s.gpu_hz, hold_active, gpu, sizeof(gpu));
+    clock_actual(s.mem_hz, hold_active, mem, sizeof(mem));
     DockPerfProfile requested;
     requested_clocks(&s, &requested);
     char cpu_req[24], gpu_req[24], mem_req[24];
@@ -557,17 +578,12 @@ static void draw_status(void)
     rates_format(requested.gpu_hz, gpu_req, sizeof(gpu_req));
     rates_format(requested.mem_hz, mem_req, sizeof(mem_req));
     fixed_row(false, "  Domain     Actual          Requested       Status");
-    fixed_rowf(false, "  CPU        %-15s %-15s Nominal", cpu, cpu_req);
-    const bool gpu_overridden = s.flags & DockPerfStatus_Holding && requested.gpu_hz &&
-                                s.gpu_hz + 5000000u < requested.gpu_hz;
-    const char *gpu_status = !(s.flags & DockPerfStatus_Holding) ? "Idle (UI Focus)" :
-                             gpu_overridden ? "\x1b[33mOverridden\x1b[0m" : "Held";
-    fixed_rowf(false, "  GPU        %-15s %-15s %s", gpu, gpu_req, gpu_status);
-    const bool mem_overridden = s.flags & DockPerfStatus_Holding && requested.mem_hz &&
-                                s.mem_hz + 5000000u < requested.mem_hz;
-    const char *mem_status = !(s.flags & DockPerfStatus_Holding) ? "Idle (UI Focus)" :
-                             mem_overridden ? "\x1b[33mOverridden\x1b[0m" : "Held";
-    fixed_rowf(false, "  Memory     %-15s %-15s %s", mem, mem_req, mem_status);
+    fixed_rowf(false, "  CPU        %-15s %-15s %s", cpu, cpu_req,
+               clock_status(hold_active, s.cpu_hz, requested.cpu_hz));
+    fixed_rowf(false, "  GPU        %-15s %-15s %s", gpu, gpu_req,
+               clock_status(hold_active, s.gpu_hz, requested.gpu_hz));
+    fixed_rowf(false, "  Memory     %-15s %-15s %s", mem, mem_req,
+               clock_status(hold_active, s.mem_hz, requested.mem_hz));
     fixed_row(false, "\x1b[33m[ UI MODE ]\x1b[0m Clock hold is released while this UI is in foreground.");
     if (s.flags & DockPerfStatus_Hot)
         fixed_row(false, "\x1b[33m[ ! ] Temperature safety cutoff active. Clocks released.\x1b[0m");
