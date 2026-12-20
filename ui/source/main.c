@@ -849,8 +849,9 @@ static void draw_editor(void)
         } else {
             field_text(f, e->value[f], value, sizeof(value));
         }
-        char line[256];
-        snprintf(line, sizeof(line), "%-14s < %s >  %-30.30s", names[f], value, short_help[f]);
+        char value_row[64], line[256];
+        snprintf(value_row, sizeof(value_row), "< %s >", value);
+        snprintf(line, sizeof(line), "%-14s %s  %-30.30s", names[f], value_row, short_help[f]);
         fixed_row(e->row == row, line);
     }
     if (!e->is_default) {
