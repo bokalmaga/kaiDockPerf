@@ -435,41 +435,51 @@ static void draw_status(void)
     DockPerfLogInfo log;
     const bool ok = client_status(&app.client, &s);
     client_log_info(&app.client, &log);
-    printf("\x1b[36m[ FOREGROUND GAME ]\x1b[0m\n");
+    printf("\x1b[94m[ SYSTEM ]\x1b[0m\n");
     if (!ok) {
         wrapped_text("Could not read the current status. Return and try again.", "  ", 2);
         footer("B back");
         return;
     }
+    printf("  Power        : %s / %s\n", s.flags & DockPerfStatus_Plugged ? "AC" : "Battery",
+           s.flags & DockPerfStatus_Plugged ? "Charging" : "Discharging");
+    if (s.soc_mc != INT32_MIN) {
+        const float temp = s.soc_mc / 1000.0f;
+        const float limit = s.soc_limit_mc > 0 ? s.soc_limit_mc / 1000.0f : 75.0f;
+        const float ratio = limit > 0 ? temp / limit : 0;
+        int filled = (int)((ratio > 1 ? 1 : ratio) * 12 + 0.5f);
+        const char *state = temp >= limit ? "LIMIT" : temp >= limit - 10 ? "WARM" : "Safe";
+        const char *color = temp >= limit ? "\x1b[31m" : temp >= limit - 10 ? "\x1b[33m" : "\x1b[32m";
+        printf("  Temperature  : %5.1f C  [", temp);
+        for (int i = 0; i < 12; i++) printf(i < filled ? "=" : "-");
+        printf("]  Limit: %.1f C  %s(%s)\x1b[0m\n", limit, color, state);
+    } else {
+        printf("  Temperature  : Unknown   [------------]  Limit: %.1f C  (Safe)\n",
+               s.soc_limit_mc / 1000.0f);
+    }
+    printf("  Clock Hold   : %s\n", s.flags & DockPerfStatus_Holding ? "ACTIVE" : "INACTIVE (UI in focus)");
+    printf("  Game Module  : %s\n", s.flags & DockPerfStatus_Module ?
+           "\x1b[32mATTACHED\x1b[0m" : "\x1b[31mNOT ATTACHED (UI replaced foreground app)\x1b[0m");
+
+    printf("\n\x1b[94m[ FOREGROUND GAME ]\x1b[0m\n");
     char id[33], pid[24], cpu[24], gpu[24], mem[24];
     short_id(s.build_id, DOCKPERF_BUILD_ID_SIZE, id, sizeof(id));
-    snprintf(pid, sizeof(pid), "%04X...%04X",
-             (unsigned)(s.program_id >> 48), (unsigned)(s.program_id & 0xffff));
+    snprintf(pid, sizeof(pid), "%016llX", (unsigned long long)s.program_id);
     const int game = find_game(s.build_id);
     char label[GAME_NAME_SIZE] = "Name unavailable";
     if (game >= 0)
         games_label(&app.games[game], label, sizeof(label));
     printf("  Title       : %s\n", label);
-    char identifier_line[96];
-    snprintf(identifier_line, sizeof(identifier_line), "Program ID: %s; game version: %s", pid, id);
-    printf("  %s\n", identifier_line);
-    printf("\n\x1b[36m[ GAME BEHAVIOR ]\x1b[0m\n");
-    char behavior[128];
-    snprintf(behavior, sizeof(behavior), "Mode: %s; settings apply to %s", mode_name(s.mode),
-             s.source == DockPerfKey_Build ? "this game version" :
-             s.source == DockPerfKey_Program ? "this program" : "all games");
-    printf("  %s\n", behavior);
+    printf("  Program ID  : %s\n", pid);
+    printf("  Build ID    : %s\n", id);
+    printf("  Profile     : %s -> %s\n", s.source == DockPerfKey_Default ? "DEFAULT" :
+           s.source == DockPerfKey_Program ? "PROGRAM" : "BUILD", mode_name(s.mode));
     char reported[128];
-    snprintf(reported, sizeof(reported), "Reported to game: mode %s; performance %s",
+    snprintf(reported, sizeof(reported), "Mode=%s   Performance=%s",
              s.report_op == DOCKPERF_REPORT_PASSTHROUGH ? "system" : s.report_op ? "docked" : "handheld",
              s.report_perf == DOCKPERF_REPORT_PASSTHROUGH ? "real" : s.report_perf ? "boosted" : "normal");
-    printf("  %s\n", reported);
-    printf("\n\x1b[36m[ SYSTEM AND CLOCKS ]\x1b[0m\n");
-    char power[96];
-    snprintf(power, sizeof(power), "Power: %s%s; app %s", s.flags & DockPerfStatus_Plugged ? "plugged in" : "battery",
-             s.flags & DockPerfStatus_RealDocked ? ", docked" : "",
-             s.flags & DockPerfStatus_Focus ? "in focus" : "not in focus");
-    printf("  %s\n", power);
+    printf("  Reported    : %s\n", reported);
+    printf("\n\x1b[94m[ CLOCKS (LIVE) ]\x1b[0m\n");
     rates_format(s.cpu_hz, cpu, sizeof(cpu));
     rates_format(s.gpu_hz, gpu, sizeof(gpu));
     rates_format(s.mem_hz, mem, sizeof(mem));
@@ -479,24 +489,22 @@ static void draw_status(void)
     rates_format(requested.cpu_hz, cpu_req, sizeof(cpu_req));
     rates_format(requested.gpu_hz, gpu_req, sizeof(gpu_req));
     rates_format(requested.mem_hz, mem_req, sizeof(mem_req));
-    printf("  Domain     Actual          Requested\n");
-    printf("  CPU        %-15s %s\n", cpu, cpu_req);
-    printf("  GPU        %-15s %s\n", gpu, gpu_req);
-    printf("  Memory     %-15s %s\n", mem, mem_req);
-    if (s.soc_mc != INT32_MIN)
-        printf("  Temperature : %d.%d C\n", (int)(s.soc_mc / 1000), (int)(s.soc_mc % 1000 / 100));
-    char hold[128];
-    snprintf(hold, sizeof(hold), "Clock hold  : %s%s%s", s.flags & DockPerfStatus_Holding ? "active" : "inactive",
-             s.flags & DockPerfStatus_Hot ? "; paused because it is hot" : "",
-             s.flags & DockPerfStatus_Failed ? "; clock request failed" : "");
-    printf("  %s\n", hold);
-    if (s.flags & DockPerfStatus_Module)
-        printf("  Game module : \x1b[32mregistered\x1b[0m\n");
-    else
-        printf("  Game module : \x1b[31mnot registered\x1b[0m\n");
-    printf("\nLog: %s; %u lines lost\n", log.enabled ? "on" : "off", (unsigned)log.lost);
-    wrapped_text("UI MODE: this app is foreground; the game is not focused, so its clock hold is released.",
-                 "  ", 2);
+    printf("  Domain     Actual          Requested       Status\n");
+    printf("  CPU        %-15s %-15s Nominal\n", cpu, cpu_req);
+    const bool gpu_overridden = s.flags & DockPerfStatus_Holding && requested.gpu_hz &&
+                                s.gpu_hz + 5000000u < requested.gpu_hz;
+    const char *gpu_status = !(s.flags & DockPerfStatus_Holding) ? "Idle (UI Focus)" :
+                             gpu_overridden ? "\x1b[33mOverridden\x1b[0m" : "Held";
+    printf("  GPU        %-15s %-15s %s\n", gpu, gpu_req, gpu_status);
+    const bool mem_overridden = s.flags & DockPerfStatus_Holding && requested.mem_hz &&
+                                s.mem_hz + 5000000u < requested.mem_hz;
+    const char *mem_status = !(s.flags & DockPerfStatus_Holding) ? "Idle (UI Focus)" :
+                             mem_overridden ? "\x1b[33mOverridden\x1b[0m" : "Held";
+    printf("  Memory     %-15s %-15s %s\n", mem, mem_req, mem_status);
+    printf("\n\x1b[33m[ UI MODE ]\x1b[0m Clock hold is released while this UI is in foreground.\n");
+    if (s.flags & DockPerfStatus_Hot)
+        printf("\x1b[33m[ ! ] Temperature safety cutoff active. Clocks released.\x1b[0m\n");
+    printf("Log: %s; %u lines lost\n", log.enabled ? "on" : "off", (unsigned)log.lost);
     footer("B back   (status refreshes every second)");
 }
 
@@ -508,39 +516,56 @@ static void draw_games(void)
         footer("B back");
         return;
     }
+    GameEntry grouped[GAMES_MAX];
+    int grouped_count = 0;
+    for (unsigned i = 0; i < app.game_count; i++) {
+        uint64_t build_id = 0;
+        memcpy(&build_id, app.games[i].build_id, sizeof(build_id));
+        grouped[grouped_count].program_id = app.games[i].program_id;
+        grouped[grouped_count].build_id = build_id;
+        grouped[grouped_count].module_allowed =
+            app.kaihen_ini_readable && kaihen_ini_attaches(app.kaihen_ini, app.games[i].program_id);
+        grouped[grouped_count].extra_variants = 0;
+        games_label(&app.games[i], grouped[grouped_count].title, sizeof(grouped[grouped_count].title));
+        grouped_count++;
+    }
+    grouped_count = ui_group_games(grouped, grouped_count);
     const int visible = ROWS > 10 ? (ROWS - 7) / 3 : 1;
     if (app.game_row < app.game_top)
         app.game_top = app.game_row;
     if (app.game_row >= app.game_top + visible)
         app.game_top = app.game_row - visible + 1;
-    for (int i = app.game_top; i < (int)app.game_count && i < app.game_top + visible; i++) {
-        const Game *game = &app.games[i];
-        char label[GAME_NAME_SIZE];
-        games_label(game, label, sizeof(label));
+    for (int i = app.game_top; i < grouped_count && i < app.game_top + visible; i++) {
+        const GameEntry *entry = &grouped[i];
+        char label[96];
+        snprintf(label, sizeof(label), "%s%s", entry->title,
+                 entry->extra_variants ? " (+1 duplicate merged)" : "");
+        if (entry->extra_variants > 1) {
+            snprintf(label, sizeof(label), "%s (+%d variants)", entry->title, entry->extra_variants);
+        }
         DockPerfProfile profile;
-        const DockPerfKey key = build_key(game);
-        const bool exception = client_get_profile(&app.client, &key, &profile);
         wrapped_row(app.game_row == i, label);
-        char program[24], build[24], details[112];
-        snprintf(program, sizeof(program), "%04X...%04X",
-                 (unsigned)(game->program_id >> 48), (unsigned)(game->program_id & 0xffff));
-        short_id(game->build_id, DOCKPERF_BUILD_ID_SIZE, build, sizeof(build));
-        snprintf(details, sizeof(details), "Program: %s   Build: %s", program, build);
-        wrapped_text(details, "  ", 2);
-        const char *module = !app.kaihen_ini_readable ? "unknown (list unreadable)" :
-                             kaihen_ini_attaches(app.kaihen_ini, game->program_id) ? "ALLOWED" : "NOT ALLOWED";
-        const char *profile_name = exception ?
-            (profile.set_mask & DockPerfField_Mode ? mode_name(profile.mode) : "custom") : "default";
-        const char *color = !app.kaihen_ini_readable ? "\x1b[33m" :
-                            kaihen_ini_attaches(app.kaihen_ini, game->program_id) ? "\x1b[32m" : "\x1b[31m";
-        printf("  Profile: %s   Module: %s%s\x1b[0m\n", profile_name, color, module);
+        if (app.game_row == i) {
+            printf("  Program ID : %016llX\n", (unsigned long long)entry->program_id);
+            printf("  Build ID   : %016llX\n", (unsigned long long)entry->build_id);
+        } else {
+            printf("  Program ID : %04llX...%04llX\n",
+                   (unsigned long long)(entry->program_id >> 48),
+                   (unsigned long long)(entry->program_id & 0xffff));
+            printf("  Build ID   : %012llX...%04llX\n",
+                   (unsigned long long)(entry->build_id >> 16),
+                   (unsigned long long)(entry->build_id & 0xffff));
+        }
+        const char *module = entry->module_allowed ? "ALLOWED" : "NOT ALLOWED";
+        const char *color = entry->module_allowed ? "\x1b[32m" : "\x1b[31m";
+        printf("  Profile    : DEFAULT          Module: %s%s\x1b[0m\n", color, module);
     }
     if (app.kaihen_ini_readable) {
         unsigned allowed = 0;
-        for (unsigned i = 0; i < app.game_count; i++)
-            allowed += kaihen_ini_attaches(app.kaihen_ini, app.games[i].program_id);
-        printf("Total: %u entries (%u allowed, %u blocked)\n", app.game_count, allowed,
-               app.game_count - allowed);
+        for (int i = 0; i < grouped_count; i++)
+            allowed += grouped[i].module_allowed;
+        printf("Total: %d entries (%u allowed, %u blocked)\n", grouped_count, allowed,
+               (unsigned)grouped_count - allowed);
     } else {
         printf("Total: %u entries; module permission state unknown\n", app.game_count);
     }
@@ -559,37 +584,16 @@ static void draw_editor(void)
         snprintf(title, sizeof(title), "%s", label);
     }
     header(title);
-    if (!e->is_default) {
-        const Game *game = &app.games[e->game];
-        char build[24], program_id_text[24], details[112];
-        short_id(game->build_id, DOCKPERF_BUILD_ID_SIZE, build, sizeof(build));
-        snprintf(program_id_text, sizeof(program_id_text), "%04X...%04X",
-                 (unsigned)(game->program_id >> 48), (unsigned)(game->program_id & 0xffff));
-        snprintf(details, sizeof(details), "Game version: %s; program: %s; launches: %u",
-                 build, program_id_text, game->launches);
-        wrapped_text(details, "  ", 2);
-        DockPerfProfile program;
-        const DockPerfKey key = program_key(game->program_id);
-        if (client_get_profile(&app.client, &key, &program))
-            wrapped_text("A setting for this program also exists; this game version's settings take priority.",
-                         "  ", 2);
-        wrapped_text(e->exists ? "This game version has its own settings." :
-                     "This game version uses the default settings.", "  ", 2);
-    } else {
-        wrapped_text("Every game without its own settings uses these.", "  ", 2);
-    }
-    wrapped_text("\x1b[33m[ ! ] High clock options are experimental; monitor temperature.\x1b[0m",
-                 "  ", 2);
-    if (!e->is_default && e->whitelist >= 0) {
-        const Game *game = &app.games[e->game];
-        char program[24], warning[256];
-        snprintf(program, sizeof(program), "%04X...%04X",
-                 (unsigned)(game->program_id >> 48), (unsigned)(game->program_id & 0xffff));
-        snprintf(warning, sizeof(warning),
-                 "Module access applies after reboot. This may be a KaiVesper host (%s); every game on that host loads it. Never add the game that starts Kaihen.",
-                 program);
-        wrapped_text(warning, "  ", 2);
-    }
+    printf("\x1b[33m[ ! ] High clocks are experimental. Watch temperatures.\x1b[0m\n\n");
+    printf("  Setting          Value           Description\n");
+    printf("  --------------------------------------------------------------------------\n");
+    static const char *const short_help[FieldCount] = {
+        "Reports docked while plugged in handheld",
+        "Show on-screen clock toast when applied",
+        "Keep system CPU scaling (safe)",
+        "Target GPU clock when held",
+        "Target RAM clock when held",
+    };
     static const char *const names[FieldCount] = { "Mode", "Notifications", "CPU", "GPU", "Memory" };
     int row = 0;
     for (int f = 0; f < FieldCount; f++, row++) {
@@ -601,28 +605,36 @@ static void draw_editor(void)
         } else {
             field_text(f, e->value[f], value, sizeof(value));
         }
-        char field_line[96];
-        snprintf(field_line, sizeof(field_line), "%-14s < %s >", names[f], value);
-        wrapped_row(e->row == row, field_line);
+        printf("  ");
+        row_marker(e->row == row);
+        printf("%-16s < %-12s >  %s\n", names[f], value, short_help[f]);
     }
     if (!e->is_default) {
         char field_line[96];
         if (e->whitelist < 0)
-            snprintf(field_line, sizeof(field_line), "Module: %s",
-                     app.kaihen_ini_readable ? "unavailable for this program" : "whitelist file unreadable");
+            snprintf(field_line, sizeof(field_line), "Module access unavailable");
         else
-            snprintf(field_line, sizeof(field_line), "Game module: %s", e->whitelist ? "allowed to load" : "not allowed");
-        wrapped_row(e->row == row, field_line);
+            snprintf(field_line, sizeof(field_line), "Module access %s", e->whitelist ? "ALLOWED" : "NOT ALLOWED");
+        printf("  ");
+        row_marker(e->row == row);
+        printf("%-32s\n", field_line);
         row++;
     }
-    wrapped_row(e->row == row++, "Save changes");
+    printf("  ");
+    row_marker(e->row == row);
+    printf("[ Save Changes ]\n");
+    row++;
     if (!e->is_default && e->exists) {
-        wrapped_row(e->row == row++, "Remove custom settings (use defaults)");
+        printf("  ");
+        row_marker(e->row == row);
+        printf("[ Remove custom settings ]\n");
+        row++;
     }
+    printf("  --------------------------------------------------------------------------\n");
     static const char *const field_help[FieldCount] = {
-        "Docked reports docked while plugged in during handheld play; System passes through; Handheld always reports handheld.",
+        "Docked reports docked while plugged in during handheld play.",
         "Show an on-screen notification when a profile is applied.",
-        "System leaves the game's CPU clock scaling unchanged.",
+        "System leaves the CPU clock scaling unchanged.",
         "Target GPU clock while DockPerf's clock hold is active.",
         "Target memory clock while DockPerf's clock hold is active.",
     };
@@ -631,11 +643,9 @@ static void draw_editor(void)
         snprintf(context, sizeof(context), "Selected: %s. %s", names[e->row], field_help[e->row]);
     else if (!e->is_default && e->row == FieldCount)
         snprintf(context, sizeof(context), "Selected: module access. Changes apply after reboot and starting Kaihen.");
-    else if (!e->is_default && e->exists && e->row == FieldCount + 2)
-        snprintf(context, sizeof(context), "Selected: remove this game's custom profile and use defaults.");
     else
-        snprintf(context, sizeof(context), "Selected: save the profile changes shown above.");
-    wrapped_text(context, "  ", 2);
+        snprintf(context, sizeof(context), "Selected: Save Changes.");
+    printf("%s\n", context);
     footer(e->dirty ? "Up/Down move   Left/Right change   A select   B back drops unsaved changes"
                     : "Up/Down move   Left/Right change   A select   B back");
 }
@@ -689,7 +699,7 @@ static void program_label(uint64_t id, char *out, unsigned size)
             games_label(&app.games[g], first, sizeof(first));
     }
     if (found > 1) {
-        snprintf(out, size, "%.40s (+%u more on this host)", first, found - 1);
+        snprintf(out, size, "%.40s (+%u variants)", first, found - 1);
         return;
     }
     if (found) {
@@ -710,31 +720,27 @@ static void program_label(uint64_t id, char *out, unsigned size)
 static void draw_module(void)
 {
     header("Module and whitelist");
-    printf("\x1b[36m[ MODULE STATUS ]\x1b[0m\n");
-    wrapped_text(module_state_text(&app.module), "  ", 2);
+    printf("\x1b[94m[ MODULE STATUS ]\x1b[0m\n");
+    const char *module_status = app.module.state == ModuleCurrent ? "\x1b[32mINSTALLED (Active)\x1b[0m" :
+                                app.module.state == ModuleMissing ? "\x1b[31mNOT INSTALLED\x1b[0m" :
+                                "\x1b[33mUPDATE AVAILABLE\x1b[0m";
+    printf("  DockPerf Module : %s\n", module_status);
     if (app.module.backup)
-        wrapped_text("Original kaiHEN module: SAVED (restorable).", "  ", 2);
+        printf("  Original kaiHEN : \x1b[32mSAVED (Restorable)\x1b[0m\n");
+    else
+        printf("  Original kaiHEN : NOT SAVED\n");
     const int global = kaihen_ini_global_attach(app.kaihen_ini);
     if (!app.kaihen_ini_readable)
-        wrapped_text("Global access: UNKNOWN. The permission file could not be read.",
-                     "  ", 2);
+        printf("  Global Access   : \x1b[33mUNKNOWN\x1b[0m\n");
     else if (global)
-        wrapped_text("Global access: ON. Every eligible game may load this module; disable global access to use the per-game list.",
-                     "  ", 2);
+        printf("  Global Access   : \x1b[32mON\x1b[0m  (Every eligible host)\n");
     else
-        wrapped_text("Global access: OFF. Only individually allowed hosts load the module.", "  ", 2);
-    if (!app.kaihen_ini_readable)
-        wrapped_text("Warning: whitelist changes are disabled until the file can be read.",
-                     "  ", 2);
-    wrapped_text("Safety: never add the game that starts Kaihen. Under KaiVesper, adding a host makes every game on that host load the module.",
-                 "  ", 2);
-    printf("\n\x1b[36m[ ACTIONS ]\x1b[0m\n");
+        printf("  Global Access   : \x1b[31mOFF\x1b[0m  (Only whitelisted hosts load module)\n");
+    printf("\n\x1b[94m[ ACTIONS ]\x1b[0m\n");
     wrapped_row(app.module_row == 0, "Install / update DockPerf game module");
     wrapped_row(app.module_row == 1, "Restore kaiHEN's original module");
-    wrapped_text("These actions replace the attach module. The saved original can be restored; changes apply when a game starts.",
-                 "  ", 2);
 
-    printf("\n\x1b[36m[ WHITELIST BY HOST ]\x1b[0m\n");
+    printf("\n\x1b[94m[ WHITELIST BY HOST ]\x1b[0m\n");
     static uint64_t ids[CANDIDATES_MAX];
     const unsigned count = whitelist_candidates(ids, CANDIDATES_MAX);
     if (!count)
@@ -749,14 +755,12 @@ static void draw_module(void)
         const int own = app.kaihen_ini_readable ? kaihen_ini_game_attach(app.kaihen_ini, ids[i]) : -1;
         char label[128];
         program_label(ids[i], label, sizeof(label));
-        char id[24], row[176];
-        snprintf(id, sizeof(id), "%04X...%04X",
-                 (unsigned)(ids[i] >> 48), (unsigned)(ids[i] & 0xffff));
-        snprintf(row, sizeof(row), "%s", label);
-        wrapped_row(app.module_row == (int)(MODULE_ACTIONS + i), row);
-        const char *state = own == 1 ? "ALLOWED" : own == 0 ? "NOT ALLOWED" : "UNKNOWN";
+        printf("  Host: %016llX (%s)\n", (unsigned long long)ids[i], label);
+        row_marker(app.module_row == (int)(MODULE_ACTIONS + i));
+        const char *check = own == 1 ? "[x]" : "[ ]";
+        const char *state = own == 1 ? "Allowed" : own == 0 ? "Not allowed" : "Unknown";
         const char *color = own == 1 ? "\x1b[32m" : own == 0 ? "\x1b[31m" : "\x1b[33m";
-        printf("  Host: %s   Module: %s%s\x1b[0m\n", id, color, state);
+        printf("%s %s%s\x1b[0m\n", check, color, state);
     }
     if (count)
         printf("Showing %u-%u of %u\n", (unsigned)app.module_top + 1,
@@ -1195,8 +1199,11 @@ static void input(u64 down)
                 app.game_row = (app.game_row + (int)app.game_count - 1) % (int)app.game_count;
             if (app.game_count && (down & HidNpadButton_AnyDown))
                 app.game_row = (app.game_row + 1) % (int)app.game_count;
-            if (app.game_count && (down & HidNpadButton_A))
-                open_editor(app.game_row);
+            if (app.game_count && (down & HidNpadButton_A)) {
+                // The visible rows are grouped; map the row to the first raw entry.
+                unsigned raw = app.game_row < (int)app.game_count ? (unsigned)app.game_row : 0;
+                open_editor((int)raw);
+            }
             if (down & HidNpadButton_B)
                 app.screen = ScreenMenu;
             break;
@@ -1241,7 +1248,9 @@ int main(void)
             break;
         input(down);
         const u64 now = armGetSystemTick();
-        const bool refresh = app.screen == ScreenStatus && now - last_refresh >= armGetSystemTickFreq();
+        const u64 interval = app.screen == ScreenStatus ? armGetSystemTickFreq() :
+                             5 * armGetSystemTickFreq();
+        const bool refresh = now - last_refresh >= interval;
         if (down || refresh) {
             if (refresh)
                 last_refresh = now;

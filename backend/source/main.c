@@ -30,7 +30,6 @@
 #define LEGACY_PLUGIN_PATH "sdmc:/kaihen/plugins/sb-clockdiag.nso"
 #define LOG_PATH "sdmc:/kaihen/logs/dockperf.log"
 #define NO_APPLICATION_RESULT 0x20f
-#define HEARTBEAT_MS 60000u
 #define MAX_MODULES 16
 
 enum { FocusWindow = 64 };
@@ -251,8 +250,8 @@ static bool read_power(FILE *log, const Connection *psm)
     const Result charger_rc = psmGetChargerType(&charger);
     const Result enough_rc = psmIsEnoughPowerSupplied(&enough);
     if (R_FAILED(charger_rc) || R_FAILED(enough_rc)) {
-        fprintf(log, " charger_rc=0x%08" PRIx32 " enough_rc=0x%08" PRIx32, (uint32_t)charger_rc,
-                (uint32_t)enough_rc);
+        fprintf(log, " service=psm charger_rc=0x%08" PRIx32 " service=psm enough_rc=0x%08" PRIx32,
+                (uint32_t)charger_rc, (uint32_t)enough_rc);
         return false;
     }
     fprintf(log, " charger=%u enough=%d", (unsigned)charger, enough);
@@ -699,13 +698,17 @@ static void log_config(FILE *log, const Config *config, const ConfigReport *repo
     fprintf(log,
             "t_ms=%" PRIu64 " config=%s bad_sections=%u first_bad_line=%u unknown_keys=%u from_temp=%d"
             " enabled=%u log=%u diag=%u interval_ms=%" PRIu32 " soc_limit_c=%" PRIu32 " soc_resume_c=%" PRIu32
+            " log_heartbeat_ms=%" PRIu32 " log_quiet=%u"
+            " force_gpu_lock=%u gpu_lock_retry_ms=%" PRIu32 " gpu_lock_max_retries=%" PRIu32
             " default_mode=%s cpu_hz=%" PRIu32 " gpu_hz=%" PRIu32 " mem_hz=%" PRIu32 " notify=%u exceptions=%u"
             " test_hook=%u test_method=%u test_spoof_op=%u test_spoof_perf=%u test_inject=%u test_poll=%u"
             " test_identify_module=%u test_force=%u\n",
             (uint64_t)elapsed_ms,
             report->status > 0 ? "loaded" : report->status == 0 ? "defaults" : "unreadable_defaults",
             report->bad_sections, report->first_bad_line, report->unknown_keys, report->from_temp, g->enabled,
-            g->log, g->diag, g->interval_ms, g->soc_limit_c, g->soc_resume_c, config_mode_name(d->mode),
+            g->log, g->diag, g->interval_ms, g->soc_limit_c, g->soc_resume_c,
+            g->log_heartbeat_ms, g->log_quiet, g->force_gpu_lock, g->gpu_lock_retry_ms,
+            g->gpu_lock_max_retries, config_mode_name(d->mode),
             d->cpu_hz, d->gpu_hz, d->mem_hz, d->notify, config->exception_count, t->hook, t->hook_method,
             t->spoof_op, t->spoof_perf, t->inject, t->poll, t->identify_module, t->force);
     for (unsigned i = 0; i < config->exception_count; i++) {
@@ -854,7 +857,7 @@ static void run(LogSink *sink, Services *services)
         if (pid)
             fprintf(out, " pid=%" PRIu64, (uint64_t)pid);
         else if (R_FAILED(pid_rc) && pid_rc != NO_APPLICATION_RESULT)
-            fprintf(out, " pid_rc=0x%08" PRIx32, (uint32_t)pid_rc);
+            fprintf(out, " service=pm_dmnt pid_rc=0x%08" PRIx32, (uint32_t)pid_rc);
         const bool focus = pid && read_focus(out, services, program_id);
         const bool plugged = read_power(out, &services->psm);
         ApmPerformanceMode apm_mode = ApmPerformanceMode_Invalid;
@@ -865,14 +868,14 @@ static void run(LogSink *sink, Services *services)
         if (real_known)
             fprintf(out, " apm=%d", (int)apm_mode);
         else
-            fprintf(out, " apm_rc=0x%08" PRIx32, (uint32_t)apm_rc);
+            fprintf(out, " service=apm apm_rc=0x%08" PRIx32, (uint32_t)apm_rc);
         const s32 soc_mc = read_temperature(out, services, elapsed_ms);
         u32 now[ClockCount] = { 0 };
         for (int i = 0; i < ClockCount; i++) {
             const Result rc = clock_get(services, i, &now[i]);
             if (R_FAILED(rc)) {
                 now[i] = 0;
-                fprintf(out, " %s_rc=0x%08" PRIx32, clock_names[i], (uint32_t)rc);
+                fprintf(out, " service=clkrst %s_rc=0x%08" PRIx32, clock_names[i], (uint32_t)rc);
             } else
                 fprintf(out, " %s_hz=%" PRIu32, clock_names[i], now[i]);
         }
@@ -906,6 +909,9 @@ static void run(LogSink *sink, Services *services)
                 .target = target, .eligible = eligible, .docked = real_docked, .now = now, .soc_mc = soc_mc,
                 .limit_mc = (s32)config.global.soc_limit_c * 1000, .resume_mc = (s32)config.global.soc_resume_c * 1000,
                 .pid = pid, .elapsed_ms = elapsed_ms,
+                .force_gpu_lock = config.global.force_gpu_lock,
+                .gpu_lock_retry_ms = config.global.gpu_lock_retry_ms,
+                .gpu_lock_max_retries = config.global.gpu_lock_max_retries,
             };
             event |= hold_run(out, &io, rates, &hold, &input);
         }
@@ -934,6 +940,8 @@ static void run(LogSink *sink, Services *services)
         shared.status = (DockPerfStatus){
             .program_id = program_id, .cpu_hz = now[ClockCpu], .gpu_hz = now[ClockGpu], .mem_hz = now[ClockMem],
             .soc_mc = soc_mc,
+            .soc_limit_mc = (int32_t)config.global.soc_limit_c * 1000,
+            .soc_resume_mc = (int32_t)config.global.soc_resume_c * 1000,
             .flags = (pid ? DockPerfStatus_Running : 0) | (focus ? DockPerfStatus_Focus : 0) |
                      (plugged ? DockPerfStatus_Plugged : 0) | (real_docked ? DockPerfStatus_RealDocked : 0) |
                      (hold.holding ? DockPerfStatus_Holding : 0) | (hold.hot ? DockPerfStatus_Hot : 0) |
@@ -975,7 +983,8 @@ static void run(LogSink *sink, Services *services)
             fclose(line);
             const int state = (pid != 0) | focus << 1 | plugged << 2 | real_docked << 3 | real_known << 4 |
                               hold.holding << 5 | (op != DOCKPERF_REPORT_PASSTHROUGH) << 6 | launch.registered << 7;
-            if (config.global.diag || event || state != last_state || elapsed_ms - last_line_ms >= HEARTBEAT_MS ||
+            const u64 heartbeat_ms = config.global.log_quiet ? config.global.log_heartbeat_ms : 1000u;
+            if (config.global.diag || event || state != last_state || elapsed_ms - last_line_ms >= heartbeat_ms ||
                 !elapsed_ms) {
                 fputs(line_buffer, log);
                 last_line_ms = elapsed_ms;

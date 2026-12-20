@@ -16,6 +16,17 @@ typedef struct {
     char name[GAME_NAME_SIZE]; // empty when no folder has its build ID
 } Game;
 
+typedef struct {
+    uint64_t program_id;
+    uint64_t build_id;
+    char title[96];
+    bool module_allowed;
+    int extra_variants;
+} GameEntry;
+
+// Groups a seen-game array by program ID and build ID in place.
+int ui_group_games(GameEntry *entries, int count);
+
 // Reads the build ID in an NSO's header (offset 0x40) into out. False when the file is not an NSO.
 bool nso_build_id(const char *path, uint8_t *out);
 // Where games_load looks. Any path may be NULL to skip it.
