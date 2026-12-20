@@ -33,7 +33,7 @@ static PrintConsole *ui_console;
 // The module this frontend installs: hook/build/subsdk, bundled by source/module_blob.s.
 extern const uint8_t dockperf_module_start[], dockperf_module_end[];
 
-typedef enum { ScreenMenu, ScreenStatus, ScreenGames, ScreenEditor, ScreenModule, ScreenLog } Screen;
+typedef enum { ScreenMenu, ScreenStatus, ScreenGames, ScreenBuilds, ScreenEditor, ScreenModule, ScreenLog } Screen;
 
 // One field of a profile in the editor. For an exception, -1 means "from [default]".
 enum { FieldMode, FieldNotify, FieldCpu, FieldGpu, FieldMem, FieldCount };
@@ -60,7 +60,10 @@ static struct {
     unsigned installed_count;
     unsigned game_count;
     int game_row, game_top;
+    uint64_t game_program_id;
+    int build_row, build_top;
     Editor editor;
+    Screen editor_return_screen;
     char *kaihen_ini; // the file's text, "" when missing
     ModuleInfo module;
     int module_row, module_top;
@@ -591,6 +594,8 @@ static void draw_status(void)
     footer("B back   (status refreshes every second)");
 }
 
+static int game_groups(GameEntry *grouped);
+
 static void draw_games(void)
 {
     header("Games");
@@ -600,20 +605,8 @@ static void draw_games(void)
         return;
     }
     GameEntry grouped[GAMES_MAX];
-    int grouped_count = 0;
-    for (unsigned i = 0; i < app.game_count; i++) {
-        uint64_t build_id = 0;
-        memcpy(&build_id, app.games[i].build_id, sizeof(build_id));
-        grouped[grouped_count].program_id = app.games[i].program_id;
-        grouped[grouped_count].build_id = build_id;
-        grouped[grouped_count].module_allowed =
-            app.kaihen_ini_readable && kaihen_ini_attaches(app.kaihen_ini, app.games[i].program_id);
-        grouped[grouped_count].extra_variants = 0;
-        games_label(&app.games[i], grouped[grouped_count].title, sizeof(grouped[grouped_count].title));
-        grouped_count++;
-    }
-    grouped_count = ui_group_games(grouped, grouped_count);
-    const int visible = ROWS > 10 ? (ROWS - 7) / 3 : 1;
+    int grouped_count = game_groups(grouped);
+    const int visible = ROWS > 10 ? (ROWS - 7) / 4 : 1;
     if (app.game_row < app.game_top)
         app.game_top = app.game_row;
     if (app.game_row >= app.game_top + visible)
@@ -621,22 +614,23 @@ static void draw_games(void)
     for (int i = app.game_top; i < grouped_count && i < app.game_top + visible; i++) {
         const GameEntry *entry = &grouped[i];
         char label[96];
-        snprintf(label, sizeof(label), "%s%s", entry->title,
-                 entry->extra_variants ? " (+1 duplicate merged)" : "");
-        if (entry->extra_variants > 1) {
-            snprintf(label, sizeof(label), "%s (+%d variants)", entry->title, entry->extra_variants);
-        }
+        if (entry->extra_builds)
+            snprintf(label, sizeof(label), "%s (+%d builds)", entry->title, entry->extra_builds);
+        else
+            snprintf(label, sizeof(label), "%s", entry->title);
         fixed_row(app.game_row == i, label);
         if (app.game_row == i) {
             fixed_rowf(false, "  Program ID : %016llX", (unsigned long long)entry->program_id);
-            fixed_rowf(false, "  Build ID   : %016llX", (unsigned long long)entry->build_id);
+            char id[33];
+            short_id(entry->build_id, DOCKPERF_BUILD_ID_SIZE, id, sizeof(id));
+            fixed_rowf(false, "  Build ID   : %s", id);
         } else {
             fixed_rowf(false, "  Program ID : %04llX...%04llX",
                        (unsigned long long)(entry->program_id >> 48),
                        (unsigned long long)(entry->program_id & 0xffff));
-            fixed_rowf(false, "  Build ID   : %012llX...%04llX",
-                       (unsigned long long)(entry->build_id >> 16),
-                       (unsigned long long)(entry->build_id & 0xffff));
+            char id[33];
+            short_id(entry->build_id, DOCKPERF_BUILD_ID_SIZE, id, sizeof(id));
+            fixed_rowf(false, "  Build ID   : %s", id);
         }
         const char *module = entry->module_allowed ? "ALLOWED" : "NOT ALLOWED";
         const char *color = entry->module_allowed ? "\x1b[32m" : "\x1b[31m";
@@ -646,12 +640,65 @@ static void draw_games(void)
         unsigned allowed = 0;
         for (int i = 0; i < grouped_count; i++)
             allowed += grouped[i].module_allowed;
-        fixed_rowf(false, "Total: %d entries (%u allowed, %u blocked)", grouped_count, allowed,
+        fixed_rowf(false, "Total: %d groups (%u allowed, %u blocked)", grouped_count, allowed,
                    (unsigned)grouped_count - allowed);
     } else {
-        fixed_rowf(false, "Total: %u entries; module permission state unknown", app.game_count);
+        fixed_rowf(false, "Total: %d groups (%u builds); module permission state unknown",
+                   grouped_count, app.game_count);
     }
     footer("Up/Down move   A edit   B back");
+}
+
+static int game_groups(GameEntry *grouped)
+{
+    int count = 0;
+    for (unsigned i = 0; i < app.game_count; i++) {
+        grouped[count].program_id = app.games[i].program_id;
+        memcpy(grouped[count].build_id, app.games[i].build_id, DOCKPERF_BUILD_ID_SIZE);
+        grouped[count].module_allowed =
+            app.kaihen_ini_readable && kaihen_ini_attaches(app.kaihen_ini, app.games[i].program_id);
+        grouped[count].extra_builds = 0;
+        games_label(&app.games[i], grouped[count].title, sizeof(grouped[count].title));
+        count++;
+    }
+    return ui_group_games(grouped, count);
+}
+
+static void draw_builds(void)
+{
+    char title[GAME_NAME_SIZE];
+    snprintf(title, sizeof(title), "Game builds");
+    for (unsigned i = 0; i < app.game_count; i++) {
+        if (app.games[i].program_id == app.game_program_id) {
+            games_label(&app.games[i], title, sizeof(title));
+            break;
+        }
+    }
+    header(title);
+    fixed_rowf(false, "Program ID: %016llX", (unsigned long long)app.game_program_id);
+    int count = 0;
+    for (unsigned i = 0; i < app.game_count; i++)
+        count += app.games[i].program_id == app.game_program_id;
+    const int visible = ROWS > 6 ? ROWS - 6 : 1;
+    if (app.build_row < app.build_top)
+        app.build_top = app.build_row;
+    if (app.build_row >= app.build_top + visible)
+        app.build_top = app.build_row - visible + 1;
+    int row = 0;
+    for (unsigned i = 0; i < app.game_count; i++) {
+        if (app.games[i].program_id != app.game_program_id)
+            continue;
+        char id[33], label[96];
+        short_id(app.games[i].build_id, DOCKPERF_BUILD_ID_SIZE, id, sizeof(id));
+        snprintf(label, sizeof(label), "Build ID: %s (%u launches)", id, app.games[i].launches);
+        if (row >= app.build_top && row < app.build_top + visible)
+            fixed_row(app.build_row == row, label);
+        row++;
+    }
+    fixed_rowf(false, "Showing %d-%d of %d builds",
+               count ? app.build_top + 1 : 0,
+               count < app.build_top + visible ? count : app.build_top + visible, count);
+    footer("Up/Down select build   A edit   B back");
 }
 
 static void draw_editor(void)
@@ -994,6 +1041,7 @@ static void draw(void)
         case ScreenMenu: draw_menu(); break;
         case ScreenStatus: draw_status(); break;
         case ScreenGames: draw_games(); break;
+        case ScreenBuilds: draw_builds(); break;
         case ScreenEditor: draw_editor(); break;
         case ScreenModule: draw_module(); break;
         case ScreenLog: draw_log(); break;
@@ -1009,6 +1057,7 @@ static void open_editor(int game)
 {
     Editor *e = &app.editor;
     memset(e, 0, sizeof(*e));
+    app.editor_return_screen = app.screen;
     e->game = game;
     e->is_default = game < 0;
     e->whitelist = -1;
@@ -1180,7 +1229,7 @@ static void editor_input(u64 down)
         }
     }
     if (down & HidNpadButton_B)
-        app.screen = e->is_default ? ScreenMenu : ScreenGames;
+        app.screen = e->is_default ? ScreenMenu : app.editor_return_screen;
 }
 
 //----------------------------------------------------------------------------- input
@@ -1259,18 +1308,56 @@ static void input(u64 down)
                 app.screen = ScreenMenu;
             break;
         case ScreenGames:
-            if (app.game_count && (down & HidNpadButton_AnyUp))
-                app.game_row = (app.game_row + (int)app.game_count - 1) % (int)app.game_count;
-            if (app.game_count && (down & HidNpadButton_AnyDown))
-                app.game_row = (app.game_row + 1) % (int)app.game_count;
-            if (app.game_count && (down & HidNpadButton_A)) {
-                // The visible rows are grouped; map the row to the first raw entry.
-                unsigned raw = app.game_row < (int)app.game_count ? (unsigned)app.game_row : 0;
-                open_editor((int)raw);
+            {
+                GameEntry grouped[GAMES_MAX];
+                const int count = game_groups(grouped);
+                if (count && (down & HidNpadButton_AnyUp))
+                    app.game_row = (app.game_row + count - 1) % count;
+                if (count && (down & HidNpadButton_AnyDown))
+                    app.game_row = (app.game_row + 1) % count;
+                if (count && (down & HidNpadButton_A)) {
+                    const uint64_t id = grouped[app.game_row].program_id;
+                    int builds = 0, first = -1;
+                    for (unsigned i = 0; i < app.game_count; i++) {
+                        if (app.games[i].program_id == id) {
+                            if (first < 0)
+                                first = (int)i;
+                            builds++;
+                        }
+                    }
+                    if (builds > 1) {
+                        app.game_program_id = id;
+                        app.build_row = app.build_top = 0;
+                        app.screen = ScreenBuilds;
+                    } else if (first >= 0) {
+                        open_editor(first);
+                    }
+                }
             }
             if (down & HidNpadButton_B)
                 app.screen = ScreenMenu;
             break;
+        case ScreenBuilds: {
+            int count = 0;
+            for (unsigned i = 0; i < app.game_count; i++)
+                count += app.games[i].program_id == app.game_program_id;
+            if (count && (down & HidNpadButton_AnyUp))
+                app.build_row = (app.build_row + count - 1) % count;
+            if (count && (down & HidNpadButton_AnyDown))
+                app.build_row = (app.build_row + 1) % count;
+            if (count && (down & HidNpadButton_A)) {
+                int row = 0;
+                for (unsigned i = 0; i < app.game_count; i++) {
+                    if (app.games[i].program_id == app.game_program_id && row++ == app.build_row) {
+                        open_editor((int)i);
+                        break;
+                    }
+                }
+            }
+            if (down & HidNpadButton_B)
+                app.screen = ScreenGames;
+            break;
+        }
         case ScreenEditor: editor_input(down); break;
         case ScreenModule: module_input(down); break;
         case ScreenLog: {

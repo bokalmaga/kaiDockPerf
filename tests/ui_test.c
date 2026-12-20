@@ -222,12 +222,13 @@ static void test_rates(void)
 static void test_game_grouping(void)
 {
     GameEntry entries[] = {
-        { .program_id = 0x04008BE0262BC000ull, .build_id = 1, .title = "REBIRTH DEMO" },
-        { .program_id = 0x04008BE0262BC000ull, .build_id = 1, .title = "REBIRTH DEMO VARIANT" },
-        { .program_id = 0x0100000000000000ull, .build_id = 2, .title = "Tales" },
+        { .program_id = 0x04008BE0262BC000ull, .build_id = { 1 }, .title = "REBIRTH DEMO" },
+        { .program_id = 0x04008BE0262BC000ull, .build_id = { 2 }, .title = "REBIRTH DEMO VARIANT" },
+        { .program_id = 0x04008BE0262BC000ull, .build_id = { 2 }, .title = "REBIRTH DEMO" },
+        { .program_id = 0x0100000000000000ull, .build_id = { 3 }, .title = "Tales" },
     };
-    assert(ui_group_games(entries, 3) == 2);
-    assert(entries[0].extra_variants == 1);
+    assert(ui_group_games(entries, 4) == 2);
+    assert(entries[0].extra_builds == 1);
     assert(entries[1].program_id == 0x0100000000000000ull);
 }
 
