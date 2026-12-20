@@ -14,10 +14,9 @@ the console's maker or any game's publisher.
 > - **GPU:** `1007.25 MHz` (retail docked) / `1389.75 MHz` (hardware ceiling)
 > - **Memory:** `3200 MHz` (retail docked) / `3750 MHz` (native LPDDR5X-7500 max)
 >
-> **Safety & Power Notes:**
-> - **AC Power Required:** Always keep an official or high-wattage USB-C PD charger connected when using boosted GPU or memory clocks; raising GPU or RAM speeds on battery causes the Switch 2 hardware to halve real CPU speed.
-> - **Recommended Daily Sweet Spot:** `1702.4 MHz` CPU + `1007.25 MHz` GPU + `3750 MHz` Memory (`mode = docked`) delivers the best frames-per-watt efficiency with minimal extra heat (~1–2 °C over stock docked).
-> - **Thermal Guardrail:** Keep `soc_limit_c = 75` enabled in `dockperf.ini` so clocks automatically step down if temperatures reach 75 °C.
+> **Clock limits are not recommendations.** These rates are experimental, can increase heat and power use, and may be unstable. Do not assume a rate is safe for extended play because it is exposed by the UI or accepted by the system.
+>
+> Use a suitable USB-C PD power supply. On battery, raised GPU or memory clocks may reduce the CPU's effective speed. The default `soc_limit_c = 75` is a software backoff threshold, not a hardware safety guarantee; temperature is sampled periodically and can overshoot between samples.
 
 
 ## Disclaimer
@@ -151,7 +150,7 @@ Also shown at the bottom of each page.
 |---|---|
 | Status | The backend's version and what it sees now: power, focus, clocks, SoC temperature, the hold, the module. While the app runs, the program shown is the one hbmenu runs in. |
 | Games | The games in `dockperf-seen.ini`, newest first. Names come from KaiVesper's folders by `exefs/main`'s build ID and `vesper.info`'s `title=`: a game staged for kaiHEN is found through `sdmc:/vesper/kaihen_lfs_<host ID>.cfg` and `sdmc:/kaihen/contents/<host ID>/exefs/main`, others under `sdmc:/ns2jb-modloader/contents/*/games/*/`; others take the system's title, except a KaiVesper host's program ID (its title is the host's, not the game's), which shows the program ID. |
-| A game | Its own settings, saved as `[build.<build ID>]`: mode, notify and each clock, or "default" to use `[default]`'s. Clocks offer only rates read on the console (CPU 1523.2 / 1702.4 MHz, GPU 1007.25 MHz, memory 3200 MHz) or `system`. The Module row adds or removes the game's program ID in `kaihen.ini` (reboot and Kaihen run to apply). |
+| A game | Its own settings, saved as `[build.<build ID>]`: mode, notify and each clock, or "default" to use `[default]`'s. Clocks offer only supported presets exposed by the frontend (CPU 1523.2 / 1702.4 MHz, GPU 1007.25 / 1389.75 MHz, memory 3200 / 3750 MHz) or `system`; high presets are experimental, not safety-tested recommendations. The Module row adds or removes the game's program ID in `kaihen.ini` (reboot and Kaihen run to apply). |
 | Default settings | `[default]`. |
 | Module and whitelist | Installs the module the app carries (kaiHEN's file is kept as `subsdk.kaihen` the first time) or restores kaiHEN's, and edits `kaihen.ini`'s whitelist: the listed program IDs, the Switch 2 games seen, then the installed Switch 2 games (named by `ns`) and KaiVesper host folders not played yet, toggled with A. |
 | Log | The end of `dockperf.log`. |

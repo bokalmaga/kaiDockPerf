@@ -10,8 +10,8 @@
 // Docked rates read on firmware 23.0.1: the highest GPU and memory rates DockPerf accepts.
 #define GPU_MAX_HZ 1389750000u
 #define MEM_MAX_HZ 3750000000u
-// The CPU's ceiling is checked against the rates the system reports; this only bounds the file.
-#define CPU_MAX_HZ 2500000000u
+// Maximum CPU rate offered by the frontend and accepted from dockperf.ini.
+#define CPU_MAX_HZ 1702400000u
 
 typedef enum { HookNone = 0, HookLog = 1, HookSpoof = 2 } HookSetting;
 typedef enum { ForceNone = 0, ForceDocked = 1, ForceHandheld = 2 } ForceMode;

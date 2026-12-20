@@ -18,6 +18,7 @@ static char dir[256];
 static FILE *text(const char *contents)
 {
     FILE *file = tmpfile();
+    assert(file);
     fputs(contents, file);
     rewind(file);
     return file;
@@ -87,6 +88,8 @@ static void test_config(void)
     assert(report.bad_sections == 1 && config.defaults.mode == DockPerfMode_System);
     parse("[default]\nmode = docked\nmem_hz = 3750000001\n", &config, &report);
     assert(report.bad_sections == 1);
+    parse("[default]\nmode = docked\ncpu_hz = 1702400001\n", &config, &report);
+    assert(report.bad_sections == 1 && config.defaults.cpu_hz == 0);
     parse("[default]\nmode\n", &config, &report);
     assert(report.bad_sections == 1);
 
@@ -411,6 +414,7 @@ static void test_log(void)
     char path[300];
     snprintf(path, sizeof(path), "%s/dockperf.log", dir);
     FILE *stage = fmemopen(buffer, sizeof(buffer), "w");
+    assert(stage);
     LogSink sink = { .path = path, .stage = stage, .buffer = buffer, .buffer_size = sizeof(buffer) };
     fputs("one\n", stage);
     assert(!log_commit(&sink, 1) && sink.sd_size == 4 && ftell(stage) == 0);
@@ -428,6 +432,7 @@ static void test_log(void)
     fputs("three\n", stage);
     assert(log_commit(&sink, 5));
     FILE *file = fopen(path, "r");
+    assert(file);
     char contents[128] = { 0 };
     fread(contents, 1, sizeof(contents) - 1, file);
     fclose(file);

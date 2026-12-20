@@ -8,6 +8,20 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 version=${1:-$(git describe --tags --always --dirty)}
 version=${version#v}
+case "$version" in
+  ''|.*|*..*|*.)
+    echo "invalid version: use a non-empty filename-safe version" >&2
+    exit 2
+    ;;
+  *[!A-Za-z0-9._+-]*)
+    echo "invalid version: use only letters, digits, dot, underscore, plus or hyphen" >&2
+    exit 2
+    ;;
+esac
+if [ "${#version}" -gt 220 ]; then
+  echo "invalid version: too long" >&2
+  exit 2
+fi
 image=${DEVKIT_IMAGE:-ounce-devkit:latest}
 
 rm -rf backend/build hook/build ui/build    # a clean build, and the version in the nacp
