@@ -92,6 +92,8 @@ typedef struct {
     uint8_t build_id[DOCKPERF_BUILD_ID_SIZE];
     uint32_t cpu_hz, gpu_hz, mem_hz;
     int32_t soc_mc;   // INT32_MIN when unknown
+    int32_t soc_limit_mc;
+    int32_t soc_resume_mc;
     uint32_t flags;   // DockPerfStatus_*
     uint8_t report_op, report_perf;
     uint8_t mode;     // the profile's DockPerfMode

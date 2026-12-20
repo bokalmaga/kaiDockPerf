@@ -435,41 +435,51 @@ static void draw_status(void)
     DockPerfLogInfo log;
     const bool ok = client_status(&app.client, &s);
     client_log_info(&app.client, &log);
-    printf("\x1b[36m[ FOREGROUND GAME ]\x1b[0m\n");
+    printf("\x1b[94m[ SYSTEM ]\x1b[0m\n");
     if (!ok) {
         wrapped_text("Could not read the current status. Return and try again.", "  ", 2);
         footer("B back");
         return;
     }
+    printf("  Power        : %s / %s\n", s.flags & DockPerfStatus_Plugged ? "AC" : "Battery",
+           s.flags & DockPerfStatus_Plugged ? "Charging" : "Discharging");
+    if (s.soc_mc != INT32_MIN) {
+        const float temp = s.soc_mc / 1000.0f;
+        const float limit = s.soc_limit_mc > 0 ? s.soc_limit_mc / 1000.0f : 75.0f;
+        const float ratio = limit > 0 ? temp / limit : 0;
+        int filled = (int)((ratio > 1 ? 1 : ratio) * 12 + 0.5f);
+        const char *state = temp >= limit ? "LIMIT" : temp >= limit - 10 ? "WARM" : "Safe";
+        const char *color = temp >= limit ? "\x1b[31m" : temp >= limit - 10 ? "\x1b[33m" : "\x1b[32m";
+        printf("  Temperature  : %5.1f C  [", temp);
+        for (int i = 0; i < 12; i++) printf(i < filled ? "=" : "-");
+        printf("]  Limit: %.1f C  %s(%s)\x1b[0m\n", limit, color, state);
+    } else {
+        printf("  Temperature  : Unknown   [------------]  Limit: %.1f C  (Safe)\n",
+               s.soc_limit_mc / 1000.0f);
+    }
+    printf("  Clock Hold   : %s\n", s.flags & DockPerfStatus_Holding ? "ACTIVE" : "INACTIVE (UI in focus)");
+    printf("  Game Module  : %s\n", s.flags & DockPerfStatus_Module ?
+           "\x1b[32mATTACHED\x1b[0m" : "\x1b[31mNOT ATTACHED (UI replaced foreground app)\x1b[0m");
+
+    printf("\n\x1b[94m[ FOREGROUND GAME ]\x1b[0m\n");
     char id[33], pid[24], cpu[24], gpu[24], mem[24];
     short_id(s.build_id, DOCKPERF_BUILD_ID_SIZE, id, sizeof(id));
-    snprintf(pid, sizeof(pid), "%04X...%04X",
-             (unsigned)(s.program_id >> 48), (unsigned)(s.program_id & 0xffff));
+    snprintf(pid, sizeof(pid), "%016llX", (unsigned long long)s.program_id);
     const int game = find_game(s.build_id);
     char label[GAME_NAME_SIZE] = "Name unavailable";
     if (game >= 0)
         games_label(&app.games[game], label, sizeof(label));
     printf("  Title       : %s\n", label);
-    char identifier_line[96];
-    snprintf(identifier_line, sizeof(identifier_line), "Program ID: %s; game version: %s", pid, id);
-    printf("  %s\n", identifier_line);
-    printf("\n\x1b[36m[ GAME BEHAVIOR ]\x1b[0m\n");
-    char behavior[128];
-    snprintf(behavior, sizeof(behavior), "Mode: %s; settings apply to %s", mode_name(s.mode),
-             s.source == DockPerfKey_Build ? "this game version" :
-             s.source == DockPerfKey_Program ? "this program" : "all games");
-    printf("  %s\n", behavior);
+    printf("  Program ID  : %s\n", pid);
+    printf("  Build ID    : %s\n", id);
+    printf("  Profile     : %s -> %s\n", s.source == DockPerfKey_Default ? "DEFAULT" :
+           s.source == DockPerfKey_Program ? "PROGRAM" : "BUILD", mode_name(s.mode));
     char reported[128];
-    snprintf(reported, sizeof(reported), "Reported to game: mode %s; performance %s",
+    snprintf(reported, sizeof(reported), "Mode=%s   Performance=%s",
              s.report_op == DOCKPERF_REPORT_PASSTHROUGH ? "system" : s.report_op ? "docked" : "handheld",
              s.report_perf == DOCKPERF_REPORT_PASSTHROUGH ? "real" : s.report_perf ? "boosted" : "normal");
-    printf("  %s\n", reported);
-    printf("\n\x1b[36m[ SYSTEM AND CLOCKS ]\x1b[0m\n");
-    char power[96];
-    snprintf(power, sizeof(power), "Power: %s%s; app %s", s.flags & DockPerfStatus_Plugged ? "plugged in" : "battery",
-             s.flags & DockPerfStatus_RealDocked ? ", docked" : "",
-             s.flags & DockPerfStatus_Focus ? "in focus" : "not in focus");
-    printf("  %s\n", power);
+    printf("  Reported    : %s\n", reported);
+    printf("\n\x1b[94m[ CLOCKS (LIVE) ]\x1b[0m\n");
     rates_format(s.cpu_hz, cpu, sizeof(cpu));
     rates_format(s.gpu_hz, gpu, sizeof(gpu));
     rates_format(s.mem_hz, mem, sizeof(mem));
@@ -479,24 +489,20 @@ static void draw_status(void)
     rates_format(requested.cpu_hz, cpu_req, sizeof(cpu_req));
     rates_format(requested.gpu_hz, gpu_req, sizeof(gpu_req));
     rates_format(requested.mem_hz, mem_req, sizeof(mem_req));
-    printf("  Domain     Actual          Requested\n");
-    printf("  CPU        %-15s %s\n", cpu, cpu_req);
-    printf("  GPU        %-15s %s\n", gpu, gpu_req);
-    printf("  Memory     %-15s %s\n", mem, mem_req);
-    if (s.soc_mc != INT32_MIN)
-        printf("  Temperature : %d.%d C\n", (int)(s.soc_mc / 1000), (int)(s.soc_mc % 1000 / 100));
-    char hold[128];
-    snprintf(hold, sizeof(hold), "Clock hold  : %s%s%s", s.flags & DockPerfStatus_Holding ? "active" : "inactive",
-             s.flags & DockPerfStatus_Hot ? "; paused because it is hot" : "",
-             s.flags & DockPerfStatus_Failed ? "; clock request failed" : "");
-    printf("  %s\n", hold);
-    if (s.flags & DockPerfStatus_Module)
-        printf("  Game module : \x1b[32mregistered\x1b[0m\n");
-    else
-        printf("  Game module : \x1b[31mnot registered\x1b[0m\n");
-    printf("\nLog: %s; %u lines lost\n", log.enabled ? "on" : "off", (unsigned)log.lost);
-    wrapped_text("UI MODE: this app is foreground; the game is not focused, so its clock hold is released.",
-                 "  ", 2);
+    printf("  Domain     Actual          Requested       Status\n");
+    printf("  CPU        %-15s %-15s Nominal\n", cpu, cpu_req);
+    const bool gpu_overridden = s.flags & DockPerfStatus_Holding && requested.gpu_hz &&
+                                s.gpu_hz + 5000000u < requested.gpu_hz;
+    const char *gpu_status = !(s.flags & DockPerfStatus_Holding) ? "Idle (UI Focus)" :
+                             gpu_overridden ? "\x1b[33mOverridden\x1b[0m" : "Held";
+    printf("  GPU        %-15s %-15s %s\n", gpu, gpu_req, gpu_status);
+    const bool mem_overridden = s.flags & DockPerfStatus_Holding && requested.mem_hz &&
+                                s.mem_hz + 5000000u < requested.mem_hz;
+    const char *mem_status = !(s.flags & DockPerfStatus_Holding) ? "Idle (UI Focus)" :
+                             mem_overridden ? "\x1b[33mOverridden\x1b[0m" : "Held";
+    printf("  Memory     %-15s %-15s %s\n", mem, mem_req, mem_status);
+    printf("\n\x1b[33m[ UI MODE ]\x1b[0m Clock hold is released while this UI is in foreground.\n");
+    printf("Log: %s; %u lines lost\n", log.enabled ? "on" : "off", (unsigned)log.lost);
     footer("B back   (status refreshes every second)");
 }
 

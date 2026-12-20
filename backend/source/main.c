@@ -934,6 +934,8 @@ static void run(LogSink *sink, Services *services)
         shared.status = (DockPerfStatus){
             .program_id = program_id, .cpu_hz = now[ClockCpu], .gpu_hz = now[ClockGpu], .mem_hz = now[ClockMem],
             .soc_mc = soc_mc,
+            .soc_limit_mc = (int32_t)config.global.soc_limit_c * 1000,
+            .soc_resume_mc = (int32_t)config.global.soc_resume_c * 1000,
             .flags = (pid ? DockPerfStatus_Running : 0) | (focus ? DockPerfStatus_Focus : 0) |
                      (plugged ? DockPerfStatus_Plugged : 0) | (real_docked ? DockPerfStatus_RealDocked : 0) |
                      (hold.holding ? DockPerfStatus_Holding : 0) | (hold.hot ? DockPerfStatus_Hot : 0) |
