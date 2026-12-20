@@ -117,6 +117,16 @@ bool hold_release(FILE *log, const ClockIo *io, HoldState *hold, bool docked, co
     return true;
 }
 
+static void log_gpu_lock_fail(FILE *log, int apm_mode_after, int apm_rc, uint32_t now_hz, int32_t temp_mc,
+                              const char *reason)
+{
+    fprintf(log, " [WARN] Boost could not be held; falling back to handheld"
+            " apm_mode_after=%s apm_boost_rc_last=0x%08x gpu_system_hz=%" PRIu32
+            " temp_c=%d reason=%s",
+            apm_mode_name(apm_mode_after), (unsigned)apm_rc, now_hz,
+            temp_mc == INT32_MIN ? 0 : temp_mc / 1000, reason);
+}
+
 // While holding, put a clock back when the system has returned it to the rate it had before the
 // hold (HOME Menu, sleep and the like). Another reading, such as a boost, is the system's choice.
 static bool keep_clock(FILE *log, const ClockIo *io, int clock, ClockOverride *override, uint32_t now_hz,
@@ -139,11 +149,8 @@ static bool keep_clock(FILE *log, const ClockIo *io, int clock, ClockOverride *o
         if (override->retry_count >= max_retries) {
             fprintf(log, " [WARN] GPU overridden by system gpu_system_hz=%" PRIu32
                     " gpu_max_retries=%" PRIu32, now_hz, max_retries);
-            fprintf(log, " [WARN] Boost could not be held; falling back to handheld"
-                    " apm_mode_after=%s apm_boost_rc_last=0x%08x gpu_system_hz=%" PRIu32
-                    " temp_c=%d reason=clkrst_failed",
-                    apm_mode_name(hold->apm_mode_after), (unsigned)hold->apm_boost_rc_last,
-                    now_hz, temp_mc == INT32_MIN ? 0 : temp_mc / 1000);
+            log_gpu_lock_fail(log, hold->apm_mode_after, hold->apm_boost_rc_last, now_hz, temp_mc,
+                              "clkrst_failed");
             return false;
         }
         override->retry_count++;
@@ -158,21 +165,12 @@ static bool keep_clock(FILE *log, const ClockIo *io, int clock, ClockOverride *o
         hold->apm_boost_rc_last = abr.set_rc;
         if (!abr.is_boost) {
             fputs(" [WARN] Boost refused on retry; stopping reapply", log);
-            fprintf(log, " [WARN] Boost could not be held; falling back to handheld"
-                    " apm_mode_after=%s apm_boost_rc_last=0x%08x gpu_system_hz=%" PRIu32
-                    " temp_c=%d reason=apm_set_failed",
-                    apm_mode_name(abr.mode_after), (unsigned)abr.set_rc, now_hz,
-                    temp_mc == INT32_MIN ? 0 : temp_mc / 1000);
+            log_gpu_lock_fail(log, abr.mode_after, abr.set_rc, now_hz, temp_mc, "apm_set_failed");
             return false;
         }
         (*reapplied)++;
-        const bool ok = apply_clock(log, io, clock, override, override->want_hz, "reapply");
-        if (!ok) {
-            fprintf(log, " [WARN] Boost could not be held; falling back to handheld"
-                    " apm_mode_after=%s apm_boost_rc_last=0x%08x gpu_system_hz=%" PRIu32
-                    " temp_c=%d reason=clkrst_failed",
-                    apm_mode_name(abr.mode_after), (unsigned)abr.set_rc, now_hz,
-                    temp_mc == INT32_MIN ? 0 : temp_mc / 1000);
+        if (!apply_clock(log, io, clock, override, override->want_hz, "reapply")) {
+            log_gpu_lock_fail(log, abr.mode_after, abr.set_rc, now_hz, temp_mc, "clkrst_failed");
             return false;
         }
         return true;
@@ -243,74 +241,64 @@ bool hold_run(FILE *log, const ClockIo *io, const ApmIo *apm_io, const RateTable
               const HoldInput *input)
 {
     bool event = false;
-    if (input->soc_mc != INT32_MIN && input->soc_mc > input->limit_mc + 5000) {
-        if (++hold->cutoff_samples >= 3 && !hold->hot) {
-            hold->hot = true;
-            fputs(" hold_event=hot safety_cutoff=temp_limit_plus_5", log);
-            event = true;
-        }
-    } else {
-        hold->cutoff_samples = 0;
-    }
     if (input->pid && input->pid != hold->pid) {
-        if (hold_active(hold) && !hold_release(log, io, hold, input->docked, "new_launch"))
-            return true;
-        if (hold->pid) {
-            fputs(" hold_event=new_launch", log);
-            event = true;
-        }
-        *hold = (HoldState){ .pid = input->pid, .hot = hold->hot };
-    }
-    if (input->soc_mc != INT32_MIN && !hold->hot && input->soc_mc >= input->limit_mc) {
-        hold->hot = true;
-        fputs(" hold_event=hot", log);
-        event = true;
-    } else if (input->soc_mc != INT32_MIN && hold->hot && input->soc_mc < input->resume_mc) {
-        hold->hot = false;
-        fputs(" hold_event=cooled", log);
-        event = true;
-    }
-
-    if (hold->holding) {
-        const char *reason = input->docked ? "docked" : !input->eligible ? "ineligible" :
-                             hold->hot ? "hot" : hold->failed ? "failed" :
-                             targets_changed(hold, input->target) ? "config_changed" : NULL;
-        if (reason) {
-            hold_release(log, io, hold, input->docked, reason);
-            event = true;
-        } else {
-            const uint32_t before = hold->reapplied;
-            bool ok = true;
-            for (int i = 0; i < ClockCount && ok; i++)
-                ok = keep_clock(log, io, i, &hold->clock[i], input->now[i], &hold->reapplied,
-                                input->force_gpu_lock, input->gpu_lock_retry_ms,
-                                    input->gpu_lock_max_retries, input->elapsed_ms, apm_io,
-                                    hold, input->soc_mc);
-            for (int i = 0; i < ClockCount; i++) {
-                if (hold->clock[i].want_hz && input->now[i] != hold->clock[i].want_hz)
-                    event = true;
-            }
-            if (hold->reapplied != before)
-                event = true;
-            if (!ok) {
-                hold->failed = true;
-                hold_release(log, io, hold, input->docked, "reapply_failed");
-            }
-        }
-    } else if (!hold->failed && input->eligible && !hold->hot && input->now[ClockGpu] == HANDHELD_GPU_HZ) {
-        if (!hold->stable) {
-            hold->stable = true;
-            hold->stable_since_ms = input->elapsed_ms;
-        }
-        const uint64_t wait_ms = hold->held ? 0 : HOLD_STABLE_MS;
-        if (input->elapsed_ms - hold->stable_since_ms >= wait_ms) {
-            event = true;
-            start_hold(log, io, apm_io, rates, hold, input);
-        }
-    } else {
-        hold->stable = false;
-    }
-    fprintf(log, " hold=%d hold_hot=%d hold_failed=%d hold_reapplied=%" PRIu32, hold->holding, hold->hot,
-            hold->failed, hold->reapplied);
-    return event;
+if (hold_active(hold) && !hold_release(log, io, hold, input->docked, "new_launch"))
+return true;
+if (hold->pid) {
+fputs(" hold_event=new_launch", log);
+event = true;
+}
+*hold = (HoldState){ .pid = input->pid, .hot = hold->hot };
+}
+if (input->soc_mc != INT32_MIN && !hold->hot && input->soc_mc >= input->limit_mc) {
+hold->hot = true;
+fputs(" hold_event=hot", log);
+event = true;
+} else if (input->soc_mc != INT32_MIN && hold->hot && input->soc_mc < input->resume_mc) {
+hold->hot = false;
+fputs(" hold_event=cooled", log);
+event = true;
+}
+if (hold->holding) {
+const char *reason = input->docked ? "docked" : !input->eligible ? "ineligible" :
+hold->hot ? "hot" : hold->failed ? "failed" :
+targets_changed(hold, input->target) ? "config_changed" : NULL;
+if (reason) {
+hold_release(log, io, hold, input->docked, reason);
+event = true;
+} else {
+const uint32_t before = hold->reapplied;
+bool ok = true;
+for (int i = 0; i < ClockCount && ok; i++)
+ok = keep_clock(log, io, i, &hold->clock[i], input->now[i], &hold->reapplied,
+input->force_gpu_lock, input->gpu_lock_retry_ms,
+input->gpu_lock_max_retries, input->elapsed_ms, apm_io,
+hold, input->soc_mc);
+for (int i = 0; i < ClockCount; i++) {
+if (hold->clock[i].want_hz && input->now[i] != hold->clock[i].want_hz)
+event = true;
+}
+if (hold->reapplied != before)
+event = true;
+if (!ok) {
+hold->failed = true;
+hold_release(log, io, hold, input->docked, "reapply_failed");
+}
+}
+} else if (!hold->failed && input->eligible && !hold->hot && input->now[ClockGpu] == HANDHELD_GPU_HZ) {
+if (!hold->stable) {
+hold->stable = true;
+hold->stable_since_ms = input->elapsed_ms;
+}
+const uint64_t wait_ms = hold->held ? 0 : HOLD_STABLE_MS;
+if (input->elapsed_ms - hold->stable_since_ms >= wait_ms) {
+event = true;
+start_hold(log, io, apm_io, rates, hold, input);
+}
+} else {
+hold->stable = false;
+}
+fprintf(log, " hold=%d hold_hot=%d hold_failed=%d hold_reapplied=%" PRIu32, hold->holding, hold->hot,
+hold->failed, hold->reapplied);
+return event;
 }
