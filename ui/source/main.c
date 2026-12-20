@@ -582,37 +582,16 @@ static void draw_editor(void)
         snprintf(title, sizeof(title), "%s", label);
     }
     header(title);
-    if (!e->is_default) {
-        const Game *game = &app.games[e->game];
-        char build[24], program_id_text[24], details[112];
-        short_id(game->build_id, DOCKPERF_BUILD_ID_SIZE, build, sizeof(build));
-        snprintf(program_id_text, sizeof(program_id_text), "%04X...%04X",
-                 (unsigned)(game->program_id >> 48), (unsigned)(game->program_id & 0xffff));
-        snprintf(details, sizeof(details), "Game version: %s; program: %s; launches: %u",
-                 build, program_id_text, game->launches);
-        wrapped_text(details, "  ", 2);
-        DockPerfProfile program;
-        const DockPerfKey key = program_key(game->program_id);
-        if (client_get_profile(&app.client, &key, &program))
-            wrapped_text("A setting for this program also exists; this game version's settings take priority.",
-                         "  ", 2);
-        wrapped_text(e->exists ? "This game version has its own settings." :
-                     "This game version uses the default settings.", "  ", 2);
-    } else {
-        wrapped_text("Every game without its own settings uses these.", "  ", 2);
-    }
-    wrapped_text("\x1b[33m[ ! ] High clock options are experimental; monitor temperature.\x1b[0m",
-                 "  ", 2);
-    if (!e->is_default && e->whitelist >= 0) {
-        const Game *game = &app.games[e->game];
-        char program[24], warning[256];
-        snprintf(program, sizeof(program), "%04X...%04X",
-                 (unsigned)(game->program_id >> 48), (unsigned)(game->program_id & 0xffff));
-        snprintf(warning, sizeof(warning),
-                 "Module access applies after reboot. This may be a KaiVesper host (%s); every game on that host loads it. Never add the game that starts Kaihen.",
-                 program);
-        wrapped_text(warning, "  ", 2);
-    }
+    printf("\x1b[33m[ ! ] High clocks are experimental. Watch temperatures.\x1b[0m\n\n");
+    printf("  Setting          Value           Description\n");
+    printf("  --------------------------------------------------------------------------\n");
+    static const char *const short_help[FieldCount] = {
+        "Reports docked while plugged in handheld",
+        "Show on-screen clock toast when applied",
+        "Keep system CPU scaling (safe)",
+        "Target GPU clock when held",
+        "Target RAM clock when held",
+    };
     static const char *const names[FieldCount] = { "Mode", "Notifications", "CPU", "GPU", "Memory" };
     int row = 0;
     for (int f = 0; f < FieldCount; f++, row++) {
@@ -624,28 +603,36 @@ static void draw_editor(void)
         } else {
             field_text(f, e->value[f], value, sizeof(value));
         }
-        char field_line[96];
-        snprintf(field_line, sizeof(field_line), "%-14s < %s >", names[f], value);
-        wrapped_row(e->row == row, field_line);
+        printf("  ");
+        row_marker(e->row == row);
+        printf("%-16s < %-12s >  %s\n", names[f], value, short_help[f]);
     }
     if (!e->is_default) {
         char field_line[96];
         if (e->whitelist < 0)
-            snprintf(field_line, sizeof(field_line), "Module: %s",
-                     app.kaihen_ini_readable ? "unavailable for this program" : "whitelist file unreadable");
+            snprintf(field_line, sizeof(field_line), "Module access unavailable");
         else
-            snprintf(field_line, sizeof(field_line), "Game module: %s", e->whitelist ? "allowed to load" : "not allowed");
-        wrapped_row(e->row == row, field_line);
+            snprintf(field_line, sizeof(field_line), "Module access %s", e->whitelist ? "ALLOWED" : "NOT ALLOWED");
+        printf("  ");
+        row_marker(e->row == row);
+        printf("%-32s\n", field_line);
         row++;
     }
-    wrapped_row(e->row == row++, "Save changes");
+    printf("  ");
+    row_marker(e->row == row);
+    printf("[ Save Changes ]\n");
+    row++;
     if (!e->is_default && e->exists) {
-        wrapped_row(e->row == row++, "Remove custom settings (use defaults)");
+        printf("  ");
+        row_marker(e->row == row);
+        printf("[ Remove custom settings ]\n");
+        row++;
     }
+    printf("  --------------------------------------------------------------------------\n");
     static const char *const field_help[FieldCount] = {
-        "Docked reports docked while plugged in during handheld play; System passes through; Handheld always reports handheld.",
+        "Docked reports docked while plugged in during handheld play.",
         "Show an on-screen notification when a profile is applied.",
-        "System leaves the game's CPU clock scaling unchanged.",
+        "System leaves the CPU clock scaling unchanged.",
         "Target GPU clock while DockPerf's clock hold is active.",
         "Target memory clock while DockPerf's clock hold is active.",
     };
@@ -654,11 +641,9 @@ static void draw_editor(void)
         snprintf(context, sizeof(context), "Selected: %s. %s", names[e->row], field_help[e->row]);
     else if (!e->is_default && e->row == FieldCount)
         snprintf(context, sizeof(context), "Selected: module access. Changes apply after reboot and starting Kaihen.");
-    else if (!e->is_default && e->exists && e->row == FieldCount + 2)
-        snprintf(context, sizeof(context), "Selected: remove this game's custom profile and use defaults.");
     else
-        snprintf(context, sizeof(context), "Selected: save the profile changes shown above.");
-    wrapped_text(context, "  ", 2);
+        snprintf(context, sizeof(context), "Selected: Save Changes.");
+    printf("%s\n", context);
     footer(e->dirty ? "Up/Down move   Left/Right change   A select   B back drops unsaved changes"
                     : "Up/Down move   Left/Right change   A select   B back");
 }
