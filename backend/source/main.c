@@ -30,7 +30,6 @@
 #define LEGACY_PLUGIN_PATH "sdmc:/kaihen/plugins/sb-clockdiag.nso"
 #define LOG_PATH "sdmc:/kaihen/logs/dockperf.log"
 #define NO_APPLICATION_RESULT 0x20f
-#define HEARTBEAT_MS 60000u
 #define MAX_MODULES 16
 
 enum { FocusWindow = 64 };
@@ -699,13 +698,15 @@ static void log_config(FILE *log, const Config *config, const ConfigReport *repo
     fprintf(log,
             "t_ms=%" PRIu64 " config=%s bad_sections=%u first_bad_line=%u unknown_keys=%u from_temp=%d"
             " enabled=%u log=%u diag=%u interval_ms=%" PRIu32 " soc_limit_c=%" PRIu32 " soc_resume_c=%" PRIu32
+            " log_heartbeat_ms=%" PRIu32 " log_quiet=%u"
             " default_mode=%s cpu_hz=%" PRIu32 " gpu_hz=%" PRIu32 " mem_hz=%" PRIu32 " notify=%u exceptions=%u"
             " test_hook=%u test_method=%u test_spoof_op=%u test_spoof_perf=%u test_inject=%u test_poll=%u"
             " test_identify_module=%u test_force=%u\n",
             (uint64_t)elapsed_ms,
             report->status > 0 ? "loaded" : report->status == 0 ? "defaults" : "unreadable_defaults",
             report->bad_sections, report->first_bad_line, report->unknown_keys, report->from_temp, g->enabled,
-            g->log, g->diag, g->interval_ms, g->soc_limit_c, g->soc_resume_c, config_mode_name(d->mode),
+            g->log, g->diag, g->interval_ms, g->soc_limit_c, g->soc_resume_c,
+            g->log_heartbeat_ms, g->log_quiet, config_mode_name(d->mode),
             d->cpu_hz, d->gpu_hz, d->mem_hz, d->notify, config->exception_count, t->hook, t->hook_method,
             t->spoof_op, t->spoof_perf, t->inject, t->poll, t->identify_module, t->force);
     for (unsigned i = 0; i < config->exception_count; i++) {
@@ -977,7 +978,8 @@ static void run(LogSink *sink, Services *services)
             fclose(line);
             const int state = (pid != 0) | focus << 1 | plugged << 2 | real_docked << 3 | real_known << 4 |
                               hold.holding << 5 | (op != DOCKPERF_REPORT_PASSTHROUGH) << 6 | launch.registered << 7;
-            if (config.global.diag || event || state != last_state || elapsed_ms - last_line_ms >= HEARTBEAT_MS ||
+            const u64 heartbeat_ms = config.global.log_quiet ? config.global.log_heartbeat_ms : 1000u;
+            if (config.global.diag || event || state != last_state || elapsed_ms - last_line_ms >= heartbeat_ms ||
                 !elapsed_ms) {
                 fputs(line_buffer, log);
                 last_line_ms = elapsed_ms;

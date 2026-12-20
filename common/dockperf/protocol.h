@@ -74,6 +74,9 @@ typedef struct {
     uint8_t enabled, log, diag, reserved;
     uint32_t interval_ms;
     uint32_t soc_limit_c, soc_resume_c;
+    uint32_t log_heartbeat_ms;
+    uint8_t log_quiet;
+    uint8_t reserved2[3];
 } DockPerfGlobal;
 
 enum {

@@ -11,6 +11,7 @@ void config_defaults(Config *config)
     memset(config, 0, sizeof(*config));
     config->global = (DockPerfGlobal){
         .enabled = 1, .log = 1, .diag = 0, .interval_ms = 1000, .soc_limit_c = 75, .soc_resume_c = 65,
+        .log_heartbeat_ms = 30000, .log_quiet = 1,
     };
     // Off until the user turns it on: installed, DockPerf changes nothing.
     config->defaults = (DockPerfProfile){
@@ -222,6 +223,10 @@ static bool global_key(DockPerfGlobal *global, const char *key, const char *valu
         return parse_u32(value, 50, 90, &global->soc_limit_c);
     if (!strcmp(key, "soc_resume_c"))
         return parse_u32(value, 40, 89, &global->soc_resume_c);
+    if (!strcmp(key, "log_heartbeat_ms"))
+        return parse_u32(value, 1000, 3600000, &global->log_heartbeat_ms);
+    if (!strcmp(key, "log_quiet"))
+        return parse_flag(value, &global->log_quiet);
     *known = false;
     return true;
 }
@@ -370,9 +375,10 @@ bool config_write(FILE *file, const Config *config)
     fprintf(file,
             "; DockPerf settings. The backend writes this file when the frontend changes it.\n"
             "; mode: system (DockPerf changes nothing), docked or handheld. Rates in Hz, 0 = the system's.\n"
-            "[global]\nenabled = %u\nlog = %u\ndiag = %u\ninterval_ms = %u\nsoc_limit_c = %u\nsoc_resume_c = %u\n\n",
+            "[global]\nenabled = %u\nlog = %u\ndiag = %u\ninterval_ms = %u\nsoc_limit_c = %u\nsoc_resume_c = %u\n"
+            "log_heartbeat_ms = %u\nlog_quiet = %u\n\n",
             g->enabled, g->log, g->diag, (unsigned)g->interval_ms, (unsigned)g->soc_limit_c,
-            (unsigned)g->soc_resume_c);
+            (unsigned)g->soc_resume_c, (unsigned)g->log_heartbeat_ms, g->log_quiet);
     fputs("[default]\n", file);
     write_profile_fields(file, &config->defaults);
     for (unsigned i = 0; i < config->exception_count; i++) {
@@ -506,7 +512,9 @@ bool config_global_valid(const DockPerfGlobal *global)
     return global->enabled <= 1 && global->log <= 1 && global->diag <= 1 &&
            global->interval_ms >= 250 && global->interval_ms <= 10000 &&
            global->soc_limit_c >= 50 && global->soc_limit_c <= 90 &&
-           global->soc_resume_c >= 40 && global->soc_resume_c < global->soc_limit_c;
+           global->soc_resume_c >= 40 && global->soc_resume_c < global->soc_limit_c &&
+           global->log_heartbeat_ms >= 1000 && global->log_heartbeat_ms <= 3600000 &&
+           global->log_quiet <= 1;
 }
 
 bool config_set_profile(Config *config, const DockPerfProfile *profile)
