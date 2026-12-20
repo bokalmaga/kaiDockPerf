@@ -643,8 +643,13 @@ static void draw_status(void)
             fixed_rowf(false, "  Temperature  : Unknown   [------------]  Limit: %.1f C  (Safe)", limit);
     }
     fixed_rowf(false, "  Clock Hold   : %s", s.flags & DockPerfStatus_Holding ? "ACTIVE" : "INACTIVE (UI in focus)");
-    fixed_row(false, s.flags & DockPerfStatus_Module ? "  Game Module  : \x1b[32mATTACHED\x1b[0m" :
-              "  Game Module  : \x1b[31mNOT ATTACHED (UI replaced foreground app)\x1b[0m");
+    const bool hold_active = (s.flags & DockPerfStatus_Holding) != 0;
+    if (s.flags & DockPerfStatus_Module)
+        fixed_row(false, "  Game Module  : \x1b[32mATTACHED\x1b[0m");
+    else if (hold_active)
+        fixed_row(false, "  Game Module  : \x1b[31mNOT ATTACHED\x1b[0m");
+    else
+        fixed_row(false, "  Game Module  : \x1b[31mNOT ATTACHED (UI replaced foreground app)\x1b[0m");
 
     printf("\n");
     fixed_row(false, "\x1b[94m[ FOREGROUND GAME ]\x1b[0m");
@@ -658,7 +663,6 @@ static void draw_status(void)
     fixed_rowf(false, "  Title       : %s", label);
     fixed_rowf(false, "  Program ID  : %s", pid);
     fixed_rowf(false, "  Build ID    : %s", id);
-    const bool hold_active = (s.flags & DockPerfStatus_Holding) != 0;
     const bool ui_released = !hold_active && !(s.flags & DockPerfStatus_Focus);
     const char *profile_source = s.source == DockPerfKey_Default ? "DEFAULT" :
                                  s.source == DockPerfKey_Program ? "PROGRAM" : "BUILD";
