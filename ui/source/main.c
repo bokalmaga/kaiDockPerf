@@ -891,18 +891,26 @@ static int game_groups(GameEntry *grouped)
     }
     return ui_group_games(grouped, count);
 }
+static int selected_build_index(void)
+{
+    int row = 0;
+    for (unsigned i = 0; i < app.game_count; i++) {
+        if (app.games[i].program_id == app.game_program_id && row++ == app.build_row)
+            return (int)i;
+    }
+    return -1;
+}
+
 static bool delete_seen_build(const uint8_t *build_id)
 {
-    char target_hex[DOCKPERF_BUILD_ID_SIZE * 2 + 1];
+    char target_hex[DOCKPERF_BUILD_ID_SIZE * 2 + 1], section[80];
     hex(build_id, DOCKPERF_BUILD_ID_SIZE, target_hex);
-    char section[80];
     snprintf(section, sizeof(section), "[build.%s]", target_hex);
 
     char *ini = read_text(SEEN_PATH);
     if (!ini)
         return false;
-    const size_t len = strlen(ini);
-    char *out = malloc(len + 1);
+    char *out = malloc(strlen(ini) + 1);
     if (!out) {
         free(ini);
         return false;
@@ -910,19 +918,18 @@ static bool delete_seen_build(const uint8_t *build_id)
 
     size_t used = 0;
     bool skip = false;
-    const char *p = ini;
-    while (*p) {
+    for (const char *p = ini; *p; ) {
         const char *eol = strchr(p, '\n');
-        size_t line_len = eol ? (size_t)(eol - p + 1) : strlen(p);
-        char line[256];
-        size_t copy_len = line_len < sizeof(line) - 1 ? line_len : sizeof(line) - 1;
-        memcpy(line, p, copy_len);
-        line[copy_len] = '\0';
-        while (copy_len > 0 && (line[copy_len - 1] == '\n' || line[copy_len - 1] == '\r' || line[copy_len - 1] == ' '))
-            line[--copy_len] = '\0';
-
-        if (line[0] == '[')
-            skip = strcasecmp(line, section) == 0;
+        const size_t line_len = eol ? (size_t)(eol - p + 1) : strlen(p);
+        if (p[0] == '[') {
+            char hdr[80];
+            size_t n = line_len < sizeof(hdr) - 1 ? line_len : sizeof(hdr) - 1;
+            memcpy(hdr, p, n);
+            while (n > 0 && (hdr[n - 1] == '\n' || hdr[n - 1] == '\r' || hdr[n - 1] == ' '))
+                n--;
+            hdr[n] = '\0';
+            skip = strcasecmp(hdr, section) == 0;
+        }
         if (!skip) {
             memcpy(out + used, p, line_len);
             used += line_len;
@@ -930,6 +937,7 @@ static bool delete_seen_build(const uint8_t *build_id)
         p += line_len;
     }
     out[used] = '\0';
+
     const bool ok = write_text(SEEN_PATH, out);
     free(out);
     free(ini);
