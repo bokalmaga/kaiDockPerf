@@ -491,14 +491,6 @@ static void requested_clocks(const DockPerfStatus *status, DockPerfProfile *out)
         profile_overlay(out, &profile);
 }
 
-static void ui_temp_bar(float current_c, float limit_c)
-{
-    putchar(' ');
-    ui_bar_temp(current_c, limit_c, 12);
-    ui_put_colored(" |", COL_ACCENT);
-    putchar('\n');
-}
-
 static void clock_actual(uint32_t hz, bool holding, char *out, unsigned size)
 {
     if (!holding && !hz) {
