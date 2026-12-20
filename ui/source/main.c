@@ -724,9 +724,10 @@ static void draw_editor(void)
         snprintf(title, sizeof(title), "%s", label);
     }
     header(title);
-    printf("\x1b[33m[ ! ] High clocks are experimental. Watch temperatures.\x1b[0m\n\n");
-    printf("  Setting          Value           Description\n");
-    printf("  --------------------------------------------------------------------------\n");
+    fixed_row(false, "\x1b[33m[ ! ] High clocks are experimental. Watch temperatures.\x1b[0m");
+    printf("\n");
+    fixed_row(false, "  Setting          Value           Description");
+    fixed_row(false, "  --------------------------------------------------------------------------");
     static const char *const short_help[FieldCount] = {
         "Docked report while plugged in",
         "Show on-screen toast",
@@ -764,7 +765,7 @@ static void draw_editor(void)
         fixed_row(e->row == row, "[ Remove custom settings ]");
         row++;
     }
-    printf("  --------------------------------------------------------------------------\n");
+    fixed_row(false, "  --------------------------------------------------------------------------");
     static const char *const field_help[FieldCount] = {
         "Docked report while plugged in",
         "Show on-screen toast",
@@ -779,7 +780,7 @@ static void draw_editor(void)
         snprintf(context, sizeof(context), "Selected: module access. Changes apply after reboot and starting Kaihen.");
     else
         snprintf(context, sizeof(context), "Selected: Save Changes.");
-    printf("%s\n", context);
+    fixed_row(false, context);
     footer(e->dirty ? "Up/Down move   Left/Right change   A select   B back drops unsaved changes"
                     : "Up/Down move   Left/Right change   A select   B back");
 }
@@ -863,7 +864,8 @@ static void draw_module(void)
     fixed_row(app.module_row == 0, "Install / update DockPerf game module");
     fixed_row(app.module_row == 1, "Restore kaiHEN's original module");
 
-    printf("\n\x1b[94m[ WHITELIST BY HOST ]\x1b[0m\n");
+    printf("\n");
+    fixed_row(false, "\x1b[94m[ WHITELIST BY HOST ]\x1b[0m");
     static uint64_t ids[CANDIDATES_MAX];
     const unsigned count = whitelist_candidates(ids, CANDIDATES_MAX);
     if (!count)
@@ -885,9 +887,9 @@ static void draw_module(void)
         fixed_rowf(app.module_row == (int)(MODULE_ACTIONS + i), "%s %s%s\x1b[0m", check, color, state);
     }
     if (count)
-        printf("Showing %u-%u of %u\n", (unsigned)app.module_top + 1,
-               (unsigned)app.module_top + (count - (unsigned)app.module_top < (unsigned)visible ?
-                                             count - (unsigned)app.module_top : (unsigned)visible), count);
+        fixed_rowf(false, "Showing %u-%u of %u", (unsigned)app.module_top + 1,
+                   (unsigned)app.module_top + (count - (unsigned)app.module_top < (unsigned)visible ?
+                                                 count - (unsigned)app.module_top : (unsigned)visible), count);
     wrapped_text("Whitelist changes apply after a reboot and starting Kaihen.", "  ", 2);
     footer("Up/Down move   A select/toggle   B back");
 }
