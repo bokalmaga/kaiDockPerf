@@ -1,3 +1,7 @@
+Because the previous message split mid-way outside the copy box, copying the rendered text stripped out all the Markdown formatting (#, -, |, and blank lines), collapsing everything into one giant wall of text.
+Here is the entire README.md inside one single copy-paste box with proper Markdown headers, bullet lists, tables, and spacing so GitHub renders it cleanly.
+README.md
+
 kaiDockPerf
 
 A kaiHEN plugin that gives Switch 2 games docked performance
@@ -120,3 +124,194 @@ Use code with caution.
 sh tools/release.sh [version] does the same from a clean build and packs
 dist/kaiDockPerf-<version>.zip, laid out as the SD card is. Pushing a tag v* has GitHub
 Actions (.github/workflows/release.yml) build or restore the cached devkit image at commit
+707bcc9, run it and publish the zip as a release.
+
+Install
+
+Needs the kaiHEN setup in Requirements.
+1. Copy the contents of the release zip's sd/ folder to the root of the SD card. That puts
+dockperf.nso in sdmc:/kaihen/plugins/ and dockperf-ui.nro in sdmc:/switch/.
+2. Reboot and run Kaihen, for the backend to start.
+3. Set DockPerf up with the frontend, as the next section says.
+
+Set up with the frontend
+
+dockperf-ui.nro, started from hbmenu while no game runs, is the way to set DockPerf up: it
+installs the in-game module, edits the whitelist in kaihen.ini and each game's settings. Use it rather than editing the files by hand.
+
+First use
+
+1. Start the game once, so DockPerf sees it, then close it.
+2. Open DockPerf from hbmenu. Game support: choose Install / update DockPerf hook (kaiHEN's
+own module is kept as subsdk.kaihen) and confirm Default spoof mode shows
+Whitelist only (per-game); the page warns you if global attachment is on. Then allow the game in
+the list with A. Never allow the game that starts Kaihen.
+3. Games: open the game, set Mode to docked (or handheld+ to keep native handheld resolution
+with boosted performance) and choose Save. Its Game module row shows whether the game is
+allowed to load the module; this is the same permission list as step 2, so changing it in either
+place is enough. To set every game at once, use Default settings instead.
+4. Reboot and run Kaihen, for kaihen.ini to apply.
+5. Start the game plugged in: it runs in your chosen mode. Unplug, and it goes back to handheld;
+plug in again, and it boosts again. Status and Log show whether the clocks are held.
+
+Controls
+
+Also shown at the bottom of each page.
+
+Button	Does
+Up / Down	Move between rows; scroll on the Game support and Log pages.
+A	Open a page or game; on a settings row, the next value; on Save or Remove, do it; on the whitelist, tick or untick a game.
+Left / Right	On a settings row, the previous or next value.
+B	Back. In a settings page, changes not saved are dropped.
+X	On Game builds, delete an old build entry; on Log, read the log again.
++	Exit, from any page.
+
+
+Pages
+
+
+Page	What it does
+Status	What the backend sees now: power, focus, clocks, temperature, whether clocks are being held, and whether the game module is connected. Identifiers are shortened. While the app runs, the program shown is the one hbmenu runs in.
+Games	The games in dockperf-seen.ini, newest first. Names come from KaiVesper's folders by exefs/main's build ID and vesper.info's title=: a game staged for kaiHEN is found through sdmc:/vesper/kaihen_lfs_<host ID>.cfg and sdmc:/kaihen/contents/<host ID>/exefs/main, others under sdmc:/ns2jb-modloader/contents/*/games/*/; other names come from system titles when safe to use. If no game title is available, the app says “Unknown game.”
+A game	Its own settings, saved as [build.<build ID>]: mode (system, docked, handheld, handheld+), whether to send notifications, and each clock, or "default" to use [default]'s. Clocks offer only supported presets exposed by the frontend (CPU 1523.2 / 1702.4 MHz, GPU 1007.25 / 1389.75 MHz, memory 3200 / 3750 MHz) or system; high presets are experimental, not safety-tested recommendations. The game module setting controls whether the game can load the module (reboot and Kaihen run to apply).
+Default settings	[default].
+Game support	Installs the module the app carries (kaiHEN's file is kept as subsdk.kaihen the first time) or restores kaiHEN's, and edits the game permission list: games already listed, games DockPerf has seen, then installed games and KaiVesper hosts not played yet. Use A to allow or disallow an entry.
+Log	The end of dockperf.log. Long lines wrap; Up/Down scroll through the visible lines.
+
+With the backend running, every change goes through its IPC and the backend writes
+dockperf.ini. Without it, the app edits dockperf.ini itself. If the backend speaks another
+protocol, the app only reads.
+
+Set up by hand
+
+The frontend writes all of this. Edit the files yourself only when you cannot use it, or for what
+it does not offer: [global] and [test] in dockperf.ini.
+
+The module and kaihen.ini
+
+Rename sdmc:/kaihen/bin/attach/subsdk to subsdk.kaihen, copy subsdk (the release zip's
+module/ folder, or hook/build/) in its place, and add the games to
+sdmc:/kaihen/config/kaihen.ini:
+ini
+[modules]
+attach = 0              ; no game loads the module unless listed below
+
+[game.<program ID>]     ; a game DockPerf handles, 16 hex digits
+attach = 1
+Use code with caution.
+• Only games whose program ID starts with 04 (Switch 2 games) load the module.
+• Under KaiVesper the program ID is the host's: listing a host loads the module in every game it
+runs.
+• HEN keeps up to 64 game sections.
+
+dockperf.ini
+
+sdmc:/kaihen/config/dockperf.ini: the frontend's Games and Default settings pages write it. Rates
+are in Hz; 0 leaves the clock to the system.
+ini
+[global]
+enabled = 1          ; 0: the backend gives every clock back and tells games nothing
+log = 1
+diag = 0             ; 1: a log line every sample instead of on events and a heartbeat
+interval_ms = 1000
+soc_limit_c = 75     ; above this the clocks go back and the game is told handheld
+soc_resume_c = 65
+
+[default]            ; every game
+mode = system        ; system: DockPerf changes nothing; docked; handheld; handheld+
+notify = 1           ; send OperationModeChanged / PerformanceModeChanged when the report changes
+cpu_hz = 0
+gpu_hz = 1007250000
+mem_hz = 3200000000
+
+[build.A1B2C3D4E5F60718293A4B5C6D7E8F90]   ; one game, by main's build ID (any host)
+mode = docked
+
+[game.0400ABCD12340000]                    ; by program ID: under KaiVesper, every game this host runs
+mode = docked
+Use code with caution.
+A profile applies [default], then the matching [game.*], then the matching [build.*].
+An exception sets only the keys it lists. A section with a bad line is ignored whole, and the log
+says which line. sdmc:/kaihen/config/dockperf-seen.ini lists the build IDs of the games
+launched; the frontend's Games page edits their [build.*] sections.
+
+[test]: every alternative, without replacing the backend
+
+Leave it out in normal use. Each key changes what the next launch does.
+ini
+[test]
+hook = spoof          ; none: no hooks (the module only attaches); log: hooks only count calls
+                      ; and record the real values; spoof: report what the policy says
+hook_method = auto    ; auto: write the jump slot directly if its page is writable, else
+                      ; through kaihenWriteCode; slot: always directly; code: always kaihenWriteCode
+spoof_op = 1          ; 0: GetOperationMode always reports the real value
+spoof_perf = 1        ; 0: GetPerformanceMode (nn::oe and nn::apm) always reports the real value
+inject = 1            ; 0: never add messages 30/31
+mailbox = dmnt        ; dmnt: the backend writes the module's mailbox through ro:dmnt
+                      ; poll: the module asks the backend over IPC, at most once a second
+identify = ldr        ; ldr: build ID from ldr:dmnt; module: from the module's read of main's note
+force_mode = none     ; docked / handheld: report that mode whatever the power and profile.
+                      ; The clocks still follow the profile and the power.
+Use code with caution.
+
+When changes apply
+
+
+Change	Needs
+dockperf.ini	Nothing for [global] and the profiles (read when modified on disk or saved via IPC). [test] and a profile's mode reach the module at the next game launch.
+The module (bin/attach/subsdk)	Closing and starting the game again.
+The backend (dockperf.nso)	A reboot and a Kaihen run.
+kaihen.ini (adding or removing a game)	A reboot and a Kaihen run: HEN reads it when it starts.
+
+
+Uninstall and troubleshooting
+
+To go back: in the frontend's Game support choose Restore (or put subsdk.kaihen back as
+subsdk), and remove dockperf.nso.
+If a game does not start or crashes at start with the module in place, add [test] with
+hook = none to dockperf.ini and start it again: the module then only attaches. If it still
+fails, restore kaiHEN's module. If the game that starts Kaihen crashes when Kaihen starts,
+kaihen.ini lets it load the module: check [modules] attach = 0 and that the game has no
+section with attach = 1.
+
+Log
+
+sdmc:/kaihen/logs/dockperf.log, emptied at each boot and restarted past 16 MiB. Lines to look for:
+
+Line has	Means
+config=loaded ... test_hook=...	The settings read, at start and on every change.
+launch pid=... ldr_rc=... m0=...@... m1=... build_id=...	A game started; m1 is main.
+module_event=registered ... module_build_id=... build_id_match=1	The module reached the backend (S1, S2); both build IDs agree (S5).
+module_event=hooks modules=N found=0x.. done=0x.. failed=0x.. via_code=0x.. slots=N last_rc=...	Hooks installed (S3). Bits: 0 GetOperationMode, 1 GetPerformanceMode, 2 TryPop, 3 Pop, 4 apm, 5/6 the notification switches.
+mailbox_write_rc=0x00000000 mailbox_seq=N	The backend changed what the game is told (S4).
+game_real_op=.. game_real_perf=.. game_seq=.. game_injected=.. game_calls=a,b,c,...	What the module saw: the real values, the last seq delivered, the messages added, calls per hook (S4, S6).
+hold_event=start, gpu_apply_observed_hz=1007250000	Clocks raised.
+hold_event=release_<reason>	Clocks given back: ineligible (unplugged, HOME), docked, hot, exit, disabled, config_changed.
+report_op=1 report_perf=1	The game is told docked (report_op=0 report_perf=1 in handheld+); 255 means the real value.
+
+
+Credits
+
+• skyerday/kaiDockPerf (GPL-2.0): the original kaiDockPerf implementation, architecture, and documentation upon which this fork is built.
+• kaiHEN (GPL-2.0): the plugin runtime, ro:dmnt and the
+attach module whose work the module repeats.
+• ounce-devkit and libounce (ISC): toolchain and
+system library.
+• SaltyNX's ReverseNX code and
+ReverseNX-RT: the module follows their approach
+on Switch 1, answering GetOperationMode / GetPerformanceMode with the chosen mode and adding
+the mode-change notifications so the game reads it again. No code is taken from them.
+• KaiKart: its console measurements and clock code showed
+that a kaiHEN program can set the clocks through clkrst, that the system puts them back after
+HOME and sleep, and that on battery a raised GPU or memory clock halves the CPU's real speed
+while clkrst still reads the rate set (why DockPerf holds the clocks only on power). No code
+is taken from it.
+• KaiVesper (GPL-2.0): the frontend reads the folders and
+kaiHEN staging files it writes, to name the games it runs; its console_titles.c showed that
+nsListApplicationTitle2 names Switch 2 titles. No code is taken from it.
+
+License
+
+GPL-2.0, as kaiHEN, whose plugin library the backend links. See LICENSE.
+(Use the Copy icon at the top right of the box above so every #, -, |, and blank line copies intact!)
+Once you paste this into README.md using the box's Copy button and check the GitHub preview, let me know how it looks!
