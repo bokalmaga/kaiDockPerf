@@ -837,7 +837,7 @@ shared.launch.identified = true;
 }
 mutexUnlock(&shared.lock);
 if (snapshot.identified) {
-seen_add(&seen, snapshot.build_id, program_id);
+seen_add(&seen, snapshot.build_id, program_id, &config);
 save_seen(&seen);
 }
 }
