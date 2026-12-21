@@ -138,8 +138,10 @@ static bool keep_clock(FILE *log, const ClockIo *io, int clock, ClockOverride *o
                        uint32_t max_retries, uint64_t elapsed_ms, const ApmIo *apm_io,
                        HoldState *hold, int32_t temp_mc)
 {
-    if (!override->want_hz || now_hz == override->want_hz)
+    if (!override->want_hz || now_hz == override->want_hz) {
+        override->retry_count = 0;
         return true;
+    }
     if (now_hz != override->base_hz && !(force_gpu_lock && clock == ClockGpu)) {
         fprintf(log, " %s_system_hz=%" PRIu32, clock_names[clock], now_hz);
         return true;
@@ -150,7 +152,7 @@ static bool keep_clock(FILE *log, const ClockIo *io, int clock, ClockOverride *o
         } else if (elapsed_ms < override->retry_at_ms) {
             return true;
         }
-        if (override->retry_count >= max_retries) {
+        if (max_retries > 0 && override->retry_count >= max_retries) {
             fprintf(log, " [WARN] GPU overridden by system gpu_system_hz=%" PRIu32
                     " gpu_max_retries=%" PRIu32, now_hz, max_retries);
             log_gpu_lock_fail(log, hold->apm_mode_after, hold->apm_boost_rc_last, now_hz, temp_mc,
@@ -236,7 +238,7 @@ static void start_hold(FILE *log, const ClockIo *io, const ApmIo *apm_io, const 
             .target_hz = input->target[i], .want_hz = want[i], .base_hz = input->now[i],
         };
     hold->holding = true;
-    // Raise Memory first, then CPU and GPU so GPU always has full memory bandwidth.
+// Raise Memory first, then CPU and GPU so GPU always has full memory bandwidth.
 static const int order[] = { ClockMem, ClockCpu, ClockGpu };
 for (int i = 0; i < ClockCount; i++) {
 const int c = order[i];
