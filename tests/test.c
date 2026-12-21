@@ -257,6 +257,17 @@ static void test_policy(void)
     assert(!policy_hold_eligible(false, &profile, true, true, true, false));
     profile.mode = DockPerfMode_Handheld;
     assert(!policy_hold_eligible(true, &profile, true, true, true, false));
+        // Handheld+: handheld operation mode with boosted performance mode and clock holds.
+    profile.mode = DockPerfMode_HandheldPlus;
+    in.enabled = true;
+    in.test = &(TestConfig){ .hook = HookSpoof, .spoof_op = true, .spoof_perf = true };
+    in.real_docked = false;
+    in.plugged = true;
+    in.registering = true;
+    policy_report(&state, &in, &op, &perf);
+    assert(op == DOCKPERF_OP_HANDHELD && perf == DOCKPERF_PERF_BOOST && state.docked_report);
+    assert(policy_hold_eligible(true, &profile, true, true, true, false));
+
 }
 
 typedef struct {
