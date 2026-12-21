@@ -1489,7 +1489,7 @@ static void change_field(Editor *e, int field, int step)
     int count = 0;
     if (!e->is_default)
         options[count++] = -1;
-        if (field == FieldMode) {
+    if (field == FieldMode) {
         options[count++] = DockPerfMode_System;
         options[count++] = DockPerfMode_Docked;
         options[count++] = DockPerfMode_Handheld;
