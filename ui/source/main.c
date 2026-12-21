@@ -413,7 +413,9 @@ static bool write_text(const char *path, const char *text)
 
 static const char *mode_name(int64_t mode)
 {
-    return mode == DockPerfMode_Docked ? "docked" : mode == DockPerfMode_Handheld ? "handheld" : "system";
+    return mode == DockPerfMode_Docked ? "docked" :
+           mode == DockPerfMode_Handheld ? "handheld" :
+           mode == DockPerfMode_HandheldPlus ? "handheld+" : "system";
 }
 
 static void field_text(int field, int64_t value, char *out, unsigned size)
@@ -731,10 +733,12 @@ static void draw_status(void)
     kv_row("Build ID", id, COL_LABEL);
     kv_row("Preset",
            s.mode == DockPerfMode_Docked ? "Default -> Docked" :
+           s.mode == DockPerfMode_HandheldPlus ? "Default -> Handheld+" :
            s.mode == DockPerfMode_System ? "Default -> system" : "Default -> Handheld",
            s.mode == DockPerfMode_System ? COL_WARN : COL_LABEL);
     kv_row("Game sees",
-           hold_active ? "Docked, Boosted" : "Handheld (system reset)",
+           !hold_active ? "Handheld (system reset)" :
+           s.mode == DockPerfMode_HandheldPlus ? "Handheld, Boosted" : "Docked, Boosted",
            hold_active ? COL_GOOD : COL_BAD);
 
     fixed_row(false, "");
@@ -1485,10 +1489,13 @@ static void change_field(Editor *e, int field, int step)
     int count = 0;
     if (!e->is_default)
         options[count++] = -1;
-    if (field == FieldMode) {
+        if (field == FieldMode) {
         options[count++] = DockPerfMode_System;
         options[count++] = DockPerfMode_Docked;
         options[count++] = DockPerfMode_Handheld;
+        options[count++] = DockPerfMode_HandheldPlus;
+    }
+
     } else if (field == FieldNotify) {
         options[count++] = 0;
         options[count++] = 1;
