@@ -37,7 +37,12 @@ typedef enum {
     DockPerfCommand_ModulePoll = 34,
 } DockPerfCommand;
 
-typedef enum { DockPerfMode_System = 0, DockPerfMode_Docked = 1, DockPerfMode_Handheld = 2 } DockPerfMode;
+typedef enum {
+    DockPerfMode_System = 0,
+    DockPerfMode_Docked = 1,
+    DockPerfMode_Handheld = 2,
+    DockPerfMode_HandheldPlus = 3,
+} DockPerfMode;
 
 typedef enum {
     DockPerfKey_Default = 0,
