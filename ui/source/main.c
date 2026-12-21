@@ -1171,16 +1171,15 @@ static void draw_module(void)
            app.module.backup ? "Saved (restorable)" : "Not saved",
            app.module.backup ? COL_GOOD : COL_BAD);
 
-    const int global = kaihen_ini_global_attach(app.kaihen_ini);
-    kv_row("Per-game spoofing",
+        const int global = kaihen_ini_global_attach(app.kaihen_ini);
+    kv_row("Default spoof mode",
            !app.kaihen_ini_readable ? "Unknown (kaihen.ini unreadable)" :
-           global ? "Allowed" : "Blocked globally (enable below)",
-           !app.kaihen_ini_readable ? COL_WARN : global ? COL_GOOD : COL_WARN);
+           global ? "All Switch 2 games" : "Whitelist only (per-game)",
+           !app.kaihen_ini_readable ? COL_WARN : COL_GOOD);
 
     fixed_row(false, "");
     section_row("// SETUP ACTIONS");
-    fixed_row(app.module_row == 0, "  Allow per-game Docked spoofing");
-    fixed_row(app.module_row == 1, "  Restore stock kaiHEN (uninstall hook)");
+    fixed_row(app.module_row == 0, "  Install / update DockPerf hook");
 
     fixed_row(false, "");
     section_row("// GAMES USING DOCKED MODE SPOOF");
