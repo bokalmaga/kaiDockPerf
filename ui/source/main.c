@@ -1494,8 +1494,6 @@ static void change_field(Editor *e, int field, int step)
         options[count++] = DockPerfMode_Docked;
         options[count++] = DockPerfMode_Handheld;
         options[count++] = DockPerfMode_HandheldPlus;
-    }
-
     } else if (field == FieldNotify) {
         options[count++] = 0;
         options[count++] = 1;
