@@ -61,28 +61,17 @@ bool seen_write(FILE *file, const SeenList *list)
     return !ferror(file);
 }
 
-static bool has_custom_build_profile(const Config *config, const unsigned char *build_id)
-{
-    if (!config)
-        return false;
-    DockPerfKey key = { .kind = DockPerfKey_Build };
-    memcpy(key.key, build_id, DOCKPERF_BUILD_ID_SIZE);
-    return config_find(config, &key) != -1;
-}
-
 void seen_add(SeenList *list, const unsigned char *build_id, unsigned long long program_id,
-              const Config *config)
+              bool replace_same_program)
 {
     SeenGame *game = NULL;
     for (unsigned i = 0; i < list->count && !game; i++) {
         if (!memcmp(list->games[i].build_id, build_id, DOCKPERF_BUILD_ID_SIZE))
             game = &list->games[i];
     }
-    // For native Switch 2 titles (04...), replace an older uncustomized build of the same game.
-    if (!game && (program_id >> 56) == 0x04) {
+    if (!game && replace_same_program && program_id) {
         for (unsigned i = 0; i < list->count && !game; i++) {
-            if (list->games[i].program_id == program_id &&
-                !has_custom_build_profile(config, list->games[i].build_id)) {
+            if (list->games[i].program_id == program_id) {
                 game = &list->games[i];
                 memset(game, 0, sizeof(*game));
             }
