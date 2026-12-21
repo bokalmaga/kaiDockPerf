@@ -154,13 +154,17 @@ static void test_seen(void)
     static SeenList list;
     memset(&list, 0, sizeof(list));
     unsigned char id[16] = { 1, 2, 3 };
-    seen_add(&list, id, 0x0400ABCD12340000ull);
-    seen_add(&list, id, 0x0400ABCD12340000ull);
+    seen_add(&list, id, 0x0400ABCD12340000ull, NULL);
+    seen_add(&list, id, 0x0400ABCD12340000ull, NULL);
     assert(list.count == 1 && list.games[0].launches == 2 && list.games[0].order == 1);
+    // Updating a Switch 2 title (04...) to a new build ID replaces the old uncustomized entry.
+    unsigned char patch_id[16] = { 9, 9, 9 };
+    seen_add(&list, patch_id, 0x0400ABCD12340000ull, NULL);
+    assert(list.count == 1 && !memcmp(list.games[0].build_id, patch_id, 16) && list.games[0].launches == 1);
     for (int i = 0; i < SEEN_MAX + 5; i++) {
         id[0] = (unsigned char)(i + 10);
         id[1] = (unsigned char)(i >> 8);
-        seen_add(&list, id, 0x0100000000001000ull + (unsigned)i);
+        seen_add(&list, id, 0x0100000000001000ull + (unsigned)i, NULL);
     }
     assert(list.count == SEEN_MAX);
     FILE *file = tmpfile();
