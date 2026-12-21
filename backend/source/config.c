@@ -80,7 +80,7 @@ static bool parse_choice(const char *value, const char *const *names, unsigned c
     return false;
 }
 
-static const char *const mode_names[] = { "system", "docked", "handheld" };
+static const char *const mode_names[] = { "system", "docked", "handheld", "handheld+" };
 static const char *const hook_names[] = { "none", "log", "spoof" };
 static const char *const method_names[] = { "auto", "slot", "code" };
 static const char *const mailbox_names[] = { "dmnt", "poll" };
@@ -501,7 +501,7 @@ bool config_profile_valid(const DockPerfProfile *profile)
         if (!memcmp(profile->key.key, zero, 8) || memcmp(profile->key.key + 8, zero, 8))
             return false;
     }
-    if ((mask & DockPerfField_Mode) && profile->mode > DockPerfMode_Handheld)
+     if ((mask & DockPerfField_Mode) && profile->mode > DockPerfMode_HandheldPlus)
         return false;
     if ((mask & DockPerfField_Notify) && profile->notify > 1)
         return false;
