@@ -6,8 +6,6 @@
 #include <stdio.h>
 #include <dockperf/protocol.h>
 
-#include "config.h"
-
 #define SEEN_MAX 128
 
 typedef struct {
@@ -25,7 +23,7 @@ typedef struct {
 
 void seen_parse(FILE *file, SeenList *list);
 bool seen_write(FILE *file, const SeenList *list);
-// Records a launch. For Switch 2 titles (04...), replaces an older uncustomized build of the
-// same program_id so game patches don't leave stale builds behind.
+// Records a launch. When replace_same_program is true, replaces an older build of the same
+// program_id so game patches don't leave stale builds behind.
 void seen_add(SeenList *list, const unsigned char *build_id, unsigned long long program_id,
-              const Config *config);
+              bool replace_same_program);
