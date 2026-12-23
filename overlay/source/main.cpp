@@ -8,6 +8,13 @@ extern "C" {
 #include "rates.h"
 }
 
+namespace ult {
+    std::atomic<size_t> DOWNLOAD_READ_BUFFER{65536};
+    std::atomic<size_t> DOWNLOAD_WRITE_BUFFER{65536};
+    std::atomic<size_t> UNZIP_READ_BUFFER{65536};
+    std::atomic<size_t> UNZIP_WRITE_BUFFER{65536};
+}
+
 namespace {
 
 const char* modeName(uint8_t mode) {
