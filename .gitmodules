@@ -1,3 +1,7 @@
 [submodule "third_party/kaihen"]
 	path = third_party/kaihen
 	url = https://github.com/bokalmaga/kaihen.git
+[submodule "third_party/libultrahand"]
+	path = third_party/libultrahand
+	url = https://github.com/ppkantorski/libultrahand.git
+	branch = nx2-develop

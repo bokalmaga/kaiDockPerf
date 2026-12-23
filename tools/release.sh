@@ -25,7 +25,7 @@ fi
 image=${DEVKIT_IMAGE:-ounce-devkit:latest}
 
 rm -rf backend/build hook/build ui/build    # a clean build, and the version in the nacp
-for d in backend hook ui; do    # ui carries hook/build/subsdk: build hook first
+for d in backend hook ui overlay; do    # ui carries hook/build/subsdk: build hook first
   docker run --rm --user "$(id -u):$(id -g)" -v "$root":/work -w /work "$image" \
     make -C "$d" DEVKITPRO=/opt/devkitpro VERSION="$version"
 done
@@ -34,9 +34,10 @@ sh tests/run.sh
 out=$root/dist
 stage=$out/kaiDockPerf-$version
 rm -rf "$stage" "$stage.zip"
-mkdir -p "$stage/sd/kaihen/plugins" "$stage/sd/switch" "$stage/module"
+mkdir -p "$stage/sd/kaihen/plugins" "$stage/sd/switch/.overlays" "$stage/module"
 cp backend/build/dockperf.nso "$stage/sd/kaihen/plugins/"
 cp ui/build/dockperf-ui.nro "$stage/sd/switch/"
+cp overlay/build/dockperf.ovl "$stage/sd/switch/.overlays/"
 # Not under sd/: copied over kaiHEN's attach module it would replace it without keeping it.
 # The frontend installs it and keeps kaiHEN's; this copy is for installing by hand.
 cp hook/build/subsdk "$stage/module/"
