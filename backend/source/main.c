@@ -52,7 +52,7 @@ typedef struct {
 } Connection;
 
 typedef struct {
-    Connection firmware, pmdmnt, pdm, psm, apm, clocks, ts, soc_sensor, ldr, ro;
+    Connection firmware, pdm, psm, apm, clocks, ts, soc_sensor, ldr, ro;
     TsSession soc_session;
     Service ro_service;
     ClkrstSession clock_session[ClockCount];
@@ -379,8 +379,12 @@ Result ldr_rc = ResultNotFound;
 if (shared.services->ldr.open)
 ldr_rc = ldrDmntGetProcessModuleInfo(request.process_id, modules, MAX_MODULES, &count);
 u64 program_id = 0;
-if (shared.services->pmdmnt.open && R_FAILED(pmdmntGetProgramId(&program_id, request.process_id)))
-program_id = 0;
+    // pm:dmnt has very few sessions and the overlay needs one too: hold it only for the query.
+    if (R_SUCCEEDED(pmdmntInitialize())) {
+        if (R_FAILED(pmdmntGetProgramId(&program_id, request.process_id)))
+            program_id = 0;
+        pmdmntExit();
+    }
 mutexLock(&shared.lock);
 Launch *launch = &shared.launch;
 begin_launch(launch, request.process_id);
@@ -796,7 +800,6 @@ if (services->firmware.open)
 fprintf(log, "t_ms=%" PRIu64 " firmware_packed=0x%08" PRIx32 "\n", (uint64_t)elapsed_ms,
 (uint32_t)hosversionGet());
 }
-connect_service(&services->pmdmnt, pmdmntInitialize, "pm_dmnt", log, elapsed_ms);
 connect_service(&services->pdm, pdmqryInitialize, "pdm_qry", log, elapsed_ms);
 connect_service(&services->psm, psmInitialize, "psm", log, elapsed_ms);
 connect_service(&services->apm, apmInitialize, "apm", log, elapsed_ms);
@@ -812,11 +815,22 @@ log_rates(log, services, i, &shared.rates[i], elapsed_ms);
 mutexUnlock(&shared.lock);
 // The application, and a new launch.
 u64 pid = 0, program_id = 0;
-Result pid_rc = services->pmdmnt.open ? pmdmntGetApplicationProcessId(&pid) : services->pmdmnt.result;
-if (pid_rc == NO_APPLICATION_RESULT || R_FAILED(pid_rc))
-pid = 0;
-if (pid && R_FAILED(pmdmntGetProgramId(&program_id, pid)))
-program_id = 0;
+        Result pid_rc = pmdmntInitialize();
+        if (R_SUCCEEDED(pid_rc)) {
+            pid_rc = pmdmntGetApplicationProcessId(&pid);
+            if (R_FAILED(pid_rc))
+                pid = 0;
+            if (pid && R_FAILED(pmdmntGetProgramId(&program_id, pid)))
+                program_id = 0;
+            pmdmntExit();
+        }
+        // A busy service is not a closed game: keep the last one until a query answers.
+        if (R_FAILED(pid_rc) && pid_rc != NO_APPLICATION_RESULT && last_pid) {
+            pid = last_pid;
+            mutexLock(&shared.lock);
+            program_id = shared.launch.program_id;
+            mutexUnlock(&shared.lock);
+        }
 if (pid != last_pid) {
 if (last_pid)
 fprintf(log, "t_ms=%" PRIu64 " exit pid=%" PRIu64 "\n", (uint64_t)elapsed_ms, (uint64_t)last_pid);
