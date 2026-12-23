@@ -23,7 +23,7 @@ CFLAGS := -std=gnu11 $(COMMON_FLAGS)
 CXXFLAGS := -std=gnu++23 $(COMMON_FLAGS) -fno-exceptions -fno-rtti
 
 LDFLAGS := $(ARCH) -specs=$(LIBOUNCE)/switch.specs -Wl,--gc-sections
-LIBS := -L$(LIBOUNCE)/lib -lnx
+LIBS := -L$(LIBOUNCE)/lib -lounce_core -lm
 
 ULTRA_CPP := $(filter-out %/download_funcs.cpp,$(wildcard $(ULTRA_DIR)/libtesla/source/*.cpp $(ULTRA_DIR)/libultra/source/*.cpp))
 ULTRA_OBJS := $(patsubst $(ULTRA_DIR)/%.cpp,$(OUT)/ultra/%.o,$(ULTRA_CPP))
@@ -61,6 +61,7 @@ $(OUT)/$(TARGET).nacp: Makefile
 
 $(OUT)/$(TARGET).ovl: $(OUT)/$(TARGET).elf $(OUT)/$(TARGET).nacp
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=$(OUT)/$(TARGET).nacp
+	@printf 'ULTR2' >> $@
 
 clean:
 	rm -rf $(OUT)
