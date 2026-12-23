@@ -12,10 +12,12 @@ VERSION ?= 1.0.3
 
 ARCH := $(SWITCH2_CPU) -mtp=soft -fPIE
 INC := -I../common -I../ui/source -I../backend/source -I$(KAIHEN_INCLUDE) -I$(LIBOUNCE)/include \
-       -I$(ULTRA_DIR)/libtesla/include -I$(ULTRA_DIR)/libultra/include -I$(ULTRA_DIR)/common
+       -I$(ULTRA_DIR)/libtesla/include -I$(ULTRA_DIR)/libultra/include -I$(ULTRA_DIR)/common \
+       -isystem stub_inc
 
 COMMON_FLAGS := $(ARCH) -O2 -Wall -ffunction-sections -fdata-sections -MMD -MP \
-                -D__SWITCH__ -D__SWITCH2__ -DAPP_VERSION=\"$(VERSION)\" $(INC)
+                -D__SWITCH__ -D__SWITCH2__ -DULTRAHAND_OUNCE_BACKEND -DULTRAHAND_NO_CURL \
+                -DAPP_VERSION=\"$(VERSION)\" $(INC)
 
 CFLAGS := -std=gnu11 $(COMMON_FLAGS)
 CXXFLAGS := -std=gnu++23 $(COMMON_FLAGS) -fno-exceptions -fno-rtti
