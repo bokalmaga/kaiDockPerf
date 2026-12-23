@@ -1,5 +1,7 @@
 #pragma once
 #include <zlib.h>
+#include <stdint.h>
+typedef uint64_t ZPOS64_T;
 typedef void* unzFile;
 typedef struct unz_file_info64_s {
     uLong version;

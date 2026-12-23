@@ -25,7 +25,7 @@ CXXFLAGS := -std=gnu++23 $(COMMON_FLAGS) -fno-exceptions -fno-rtti
 LDFLAGS := $(ARCH) -specs=$(LIBOUNCE)/switch.specs -Wl,--gc-sections
 LIBS := -L$(LIBOUNCE)/lib -lnx
 
-ULTRA_CPP := $(wildcard $(ULTRA_DIR)/libtesla/source/*.cpp $(ULTRA_DIR)/libultra/source/*.cpp)
+ULTRA_CPP := $(filter-out %/download_funcs.cpp,$(wildcard $(ULTRA_DIR)/libtesla/source/*.cpp $(ULTRA_DIR)/libultra/source/*.cpp))
 ULTRA_OBJS := $(patsubst $(ULTRA_DIR)/%.cpp,$(OUT)/ultra/%.o,$(ULTRA_CPP))
 
 C_SRCS := ../ui/source/client.c ../ui/source/rates.c ../backend/source/config.c
