@@ -110,7 +110,7 @@ private:
     }
 
     void syncLabels() {
-        const char* profStr = hasStatus ? modeName(status.profile) : modeName(activeProfile.mode);
+        const char* profStr = modeName(activeProfile.mode);
         if (hasStatus && (status.flags & DockPerfStatus_Running) && status.program_id != 0) {
             std::snprintf(lineApp, sizeof(lineApp), "App: %016llX  Profile: %s",
                           static_cast<unsigned long long>(status.program_id), profStr);
@@ -265,7 +265,7 @@ public:
         cpuItem = new tsl::elm::ListItem("CPU", "System (Auto)");
 cpuItem->setClickListener([this](u64 keys) {
 if (keys & HidNpadButton_A) {
-const DockPerfClockRange* r = hasStatus ? &status.rates[RateCpu] : nullptr;
+const DockPerfClockRange* r = nullptr;
 activeProfile.cpu_hz = nextOfferedRate(RateCpu, r, activeProfile.cpu_hz);
 activeProfile.set_mask |= DockPerfField_Cpu;
 client_set_profile(&client, &activeProfile);
@@ -279,7 +279,7 @@ list->addItem(cpuItem);
 gpuItem = new tsl::elm::ListItem("GPU", "System (Auto)");
 gpuItem->setClickListener([this](u64 keys) {
 if (keys & HidNpadButton_A) {
-const DockPerfClockRange* r = hasStatus ? &status.rates[RateGpu] : nullptr;
+const DockPerfClockRange* r = nullptr;
 activeProfile.gpu_hz = nextOfferedRate(RateGpu, r, activeProfile.gpu_hz);
 activeProfile.set_mask |= DockPerfField_Gpu;
 client_set_profile(&client, &activeProfile);
@@ -293,7 +293,7 @@ list->addItem(gpuItem);
 memItem = new tsl::elm::ListItem("MEM", "System (Auto)");
 memItem->setClickListener([this](u64 keys) {
 if (keys & HidNpadButton_A) {
-const DockPerfClockRange* r = hasStatus ? &status.rates[RateMem] : nullptr;
+const DockPerfClockRange* r = nullptr;
 activeProfile.mem_hz = nextOfferedRate(RateMem, r, activeProfile.mem_hz);
 activeProfile.set_mask |= DockPerfField_Mem;
 client_set_profile(&client, &activeProfile);
