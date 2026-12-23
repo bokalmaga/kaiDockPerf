@@ -71,7 +71,7 @@ private:
         if (!hasProfile) {
             std::memset(&activeProfile, 0, sizeof(activeProfile));
             activeProfile.key = key;
-            activeProfile.node = DockPerfMode_Docked;
+            activeProfile.mode = DockPerfMode_Docked;
             activeProfile.set_mask = (key.kind == DockPerfKey_Default) ? DockPerfField_All : DockPerfField_Mode;
         }
     }
@@ -126,7 +126,7 @@ private:
 
         if (modeItem) {
             modeItem->setText(targetingGame ? "Active Game Mode" : "Default Mode");
-            modeItem->setValue(modeName(activeProfile.node));
+            modeItem->setValue(modeName(activeProfile.mode));
         }
 
         if (tempLimitItem && hasGlobal) {
@@ -176,7 +176,7 @@ public:
         modeItem = new tsl::elm::ListItem("Target Mode", "...");
         modeItem->setClickListener([this](u64 keys) {
             if (keys & HidNpadButton_A) {
-                activeProfile.node = nextMode(activeProfile.node);
+                activeProfile.mode = nextMode(activeProfile.mode);
                 activeProfile.set_mask |= DockPerfField_Mode;
                 client_set_profile(&client, &activeProfile);
                 refreshData();
