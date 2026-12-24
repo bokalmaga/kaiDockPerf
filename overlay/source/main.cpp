@@ -433,7 +433,7 @@ public:
                 mkdir("sdmc:/config/nx-ovlloader", 0777);
                 }
                 ult::launchingOverlay.store(true, std::memory_order_release);
-                tsl::setNextOverlay("sdmc:/switch/.overlays/ovlmenu.ovl", "--comboReturn");
+                tsl::setNextOverlay("sdmc:/switch/.overlays/ovlmenu.ovl", "--comboReturnFrom dockperf.ovl");
                 tsl::Overlay::get()->close();
                 return true;
             }
