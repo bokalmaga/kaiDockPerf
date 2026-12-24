@@ -431,10 +431,8 @@ public:
             if (keys & HidNpadButton_A) {
                 mkdir("sdmc:/config", 0777);
                 mkdir("sdmc:/config/nx-ovlloader", 0777);
-                if (FILE* f = std::fopen("sdmc:/config/nx-ovlloader/exit_flag.bin", "wb")) {
-                    std::fclose(f);
                 }
-                tsl::Overlay::get()->close();
+                tsl::Overlay::get()->hide(true);
                 return true;
             }
             return false;
