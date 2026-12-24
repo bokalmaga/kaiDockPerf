@@ -428,6 +428,9 @@ public:
         auto* exitItem = new tsl::elm::ListItem("Exit", "");
         exitItem->setClickListener([](u64 keys) {
             if (keys & HidNpadButton_A) {
+                tsl::exitingUltrahand.store(true);
+                tsl::returnOverlayPath.clear();
+                tsl::setNextOverlay("");
                 tsl::Overlay::get()->close();
                 return true;
             }
