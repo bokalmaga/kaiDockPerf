@@ -182,6 +182,10 @@ private:
         ++ticks;
     }
 
+    uint32_t lastCpuHz = UINT32_MAX, lastGpuHz = UINT32_MAX, lastMemHz = UINT32_MAX;
+    uint32_t lastTempLimit = UINT32_MAX;
+    char lastApplyText[32] = {0};
+
     void syncLabels() {
         const char* profStr = modeName(profile.mode);
         if (hasStatus && (status.flags & DockPerfStatus_Running) && status.program_id != 0) {
