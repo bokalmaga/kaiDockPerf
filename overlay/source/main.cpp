@@ -432,6 +432,7 @@ public:
                 mkdir("sdmc:/config", 0777);
                 mkdir("sdmc:/config/nx-ovlloader", 0777);
                 }
+                ult::launchingOverlay.store(true, std::memory_order_release);
                 tsl::setNextOverlay("sdmc:/switch/.overlays/ovlmenu.ovl", "--comboReturn");
                 tsl::Overlay::get()->close();
                 return true;
