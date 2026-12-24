@@ -481,8 +481,12 @@ return rc;
 case DockPerfCommand_SetProfile:
 case DockPerfCommand_DeleteProfile:
 case DockPerfCommand_SetGlobal: {
+                static Mutex save_lock = { 0 };
+                static Config next;
+                mutexLock(&save_lock);
 mutexLock(&shared.lock);
-Config next = shared.config;
+next = shared.config;
+                mutexUnlock(&shared.lock);
 bool ok;
 if (command == DockPerfCommand_SetProfile) {
 DockPerfProfile profile;
@@ -510,10 +514,12 @@ rc = command == DockPerfCommand_DeleteProfile ? ResultNotFound : ResultBadInput;
 else if (!config_save(CONFIG_PATH, &next))
 rc = ResultIo;
 else {
-shared.config = next;
+mutexLock(&shared.lock);
+                shared.config = next;
 shared.config_dirty = true;
 }
 mutexUnlock(&shared.lock);
+                mutexUnlock(&save_lock);
 *output_size = 0;
 return rc;
 }
@@ -570,6 +576,7 @@ shared.launch.report_pending = true;
 } else
 rc = ResultNotFound;
 mutexUnlock(&shared.lock);
+                mutexUnlock(&save_lock);
 *output_size = 0;
 return rc;
 }
@@ -878,10 +885,10 @@ else
 fprintf(out, " service=apm apm_rc=0x%08" PRIx32, (uint32_t)apm_rc);
 const s32 soc_mc = read_temperature(out, services, elapsed_ms);
 static u32 idle_now[ClockCount] = { 0 };
-    static u64 last_idle_clock_ms = 0;
-    u32 now[ClockCount] = { idle_now[0], idle_now[1], idle_now[2] };
-    if (pid != 0 || hold_active(&hold) || last_idle_clock_ms == 0 || elapsed_ms - last_idle_clock_ms >= 2000u) {
-      if (pid == 0 && !hold_active(&hold)) last_idle_clock_ms = elapsed_ms;
+                static u64 last_idle_clock_ms = 0;
+                u32 now[ClockCount] = { idle_now[0], idle_now[1], idle_now[2] };
+                if (pid != 0 || hold_active(&hold) || last_idle_clock_ms == 0 || elapsed_ms - last_idle_clock_ms >= 2000u) {
+                        if (pid == 0 && !hold_active(&hold)) last_idle_clock_ms = elapsed_ms;
 for (int i = 0; i < ClockCount; i++) {
 const Result rc = clock_get(services, i, &now[i]);
 if (R_FAILED(rc)) {
