@@ -40,6 +40,7 @@ prepared to accept these risks, do not install it.
 | Backend plugin | `backend/build/dockperf.nso` | `sdmc:/kaihen/plugins/dockperf.nso` |
 | In-game module | `hook/build/subsdk` | `sdmc:/kaihen/bin/attach/subsdk` (replaces kaiHEN's attach module; the frontend installs it) |
 | Frontend | `ui/build/dockperf-ui.nro` | `sdmc:/switch/dockperf-ui.nro` |
+| Overlay | `overlay/build/dockperf.ovl` | `sdmc:/switch/.overlays/dockperf.ovl` |
 
 The module does the attach module's work first (it gives RO the game's process handle), so
 cheat engines and other plugins that use `ro:dmnt` keep working in the games that load it.
