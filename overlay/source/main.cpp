@@ -429,15 +429,9 @@ public:
         auto* exitItem = new tsl::elm::ListItem("Exit", "");
         exitItem->setClickListener([](u64 keys) {
             if (keys & HidNpadButton_A) {
-                mkdir("sdmc:/config", 0777);
-                mkdir("sdmc:/config/nx-ovlloader", 0777);
-                }
-                if (tsl::cfg::launchCombo == 0) {
-                    std::string comboStr = ult::parseValueFromIniSection(ult::ULTRAHAND_CONFIG_INI_PATH, ult::ULTRAHAND_PROJECT_NAME, "key_combo");
-                    u64 parsed = comboStr.empty() ? 0 : tsl::hlp::stringToKeyCode(comboStr);
-                    tsl::cfg::launchCombo = parsed ? parsed : (HidNpadButton_ZL | HidNpadButton_ZR | HidNpadButton_Down);
-                }
-                tsl::Overlay::get()->hide(true);
+                ult::launchingOverlay.store(true, std::memory_order_release);
+                tsl::setNextOverlay("sdmc:/switch/.overlays/ovlmenu.ovl", "--comboReturnFrom dockperf.ovl");
+                tsl::Overlay::get()->close();
                 return true;
             }
             return false;
