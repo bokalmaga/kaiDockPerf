@@ -94,6 +94,7 @@ private:
     bool hasKey = false;
     bool targetingGame = false;
     bool dirty = false;          // the profile has changes that are not applied yet
+    bool dockPerfOn = true;      // the global Enabled setting
     u64 lastTick = 0;
     unsigned ticks = 0;
 
@@ -122,6 +123,10 @@ private:
 
     void refreshData() {
         hasStatus = client_status(&client, &status);
+        DockPerfGlobal global;
+        if ((ticks % 4) == 0 && client_get_global(&client, &global)) {
+            dockPerfOn = global.enabled != 0;
+        }
 
         DockPerfKey wanted{};
         bool game = false;
@@ -171,12 +176,26 @@ private:
         } else if (!hasStatus) {
             st = "Connecting to backend...";
         } else {
-            if (status.flags & DockPerfStatus_Hot) {
-                st = "Thermal limit reached (released)";
-            } else if (status.flags & DockPerfStatus_Holding) {
+            // Say why clocks are not held, from the flags every backend sends.
+            const uint32_t f = status.flags;
+            if (!dockPerfOn) {
+                st = "DockPerf is off";
+            } else if (f & DockPerfStatus_Holding) {
                 st = "Holding custom clocks";
-            } else if (status.flags & DockPerfStatus_Running) {
-                st = "Game active (waiting for hold)";
+            } else if (!(f & DockPerfStatus_Running)) {
+                st = "No game running";
+            } else if (f & DockPerfStatus_Hot) {
+                st = "Too hot: cooling down";
+            } else if (!(f & DockPerfStatus_Plugged)) {
+                st = "Plug in the charger";
+            } else if (f & DockPerfStatus_RealDocked) {
+                st = "Docked: system clocks";
+            } else if (!(f & DockPerfStatus_Focus)) {
+                st = "Game not in focus";
+            } else if (f & DockPerfStatus_Failed) {
+                st = "Failed: restart the game";
+            } else {
+                st = "Waiting to start";
             }
 #ifdef DOCKPERF_STATUS_REASON_SHIFT
             const uint32_t reason = (status.flags >> DOCKPERF_STATUS_REASON_SHIFT) & 0xFFu;
