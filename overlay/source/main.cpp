@@ -432,9 +432,12 @@ public:
                 mkdir("sdmc:/config", 0777);
                 mkdir("sdmc:/config/nx-ovlloader", 0777);
                 }
-                ult::launchingOverlay.store(true, std::memory_order_release);
-                tsl::setNextOverlay("sdmc:/switch/.overlays/ovlmenu.ovl", "--comboReturnFrom dockperf.ovl");
-                tsl::Overlay::get()->close();
+                if (tsl::cfg::launchCombo == 0) {
+                    std::string comboStr = ult::parseValueFromIniSection(ult::ULTRAHAND_CONFIG_INI_PATH, ult::ULTRAHAND_PROJECT_NAME, "key_combo");
+                    u64 parsed = comboStr.empty() ? 0 : tsl::hlp::stringToKeyCode(comboStr);
+                    tsl::cfg::launchCombo = parsed ? parsed : (HidNpadButton_ZL | HidNpadButton_ZR | HidNpadButton_Down);
+                }
+                tsl::Overlay::get()->hide(true);
                 return true;
             }
             return false;
