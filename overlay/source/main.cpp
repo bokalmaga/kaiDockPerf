@@ -1,3 +1,4 @@
+#include <sys/stat.h>
 // DockPerf overlay: live clocks, temperature and power; pick Mode / CPU / GPU / MEM, then press "Apply & Save".
 #define TESLA_INIT_IMPL
 #include <tesla.hpp>
@@ -428,8 +429,11 @@ public:
         auto* exitItem = new tsl::elm::ListItem("Exit", "");
         exitItem->setClickListener([](u64 keys) {
             if (keys & HidNpadButton_A) {
-                ::returnOverlayPath.clear();
-                tsl::setNextOverlay("");
+                mkdir("sdmc:/config", 0777);
+                mkdir("sdmc:/config/nx-ovlloader", 0777);
+                if (FILE* f = std::fopen("sdmc:/config/nx-ovlloader/exit_flag.bin", "wb")) {
+                    std::fclose(f);
+                }
                 tsl::Overlay::get()->close();
                 return true;
             }
