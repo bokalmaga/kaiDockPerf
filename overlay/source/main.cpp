@@ -432,7 +432,8 @@ public:
                 mkdir("sdmc:/config", 0777);
                 mkdir("sdmc:/config/nx-ovlloader", 0777);
                 }
-                tsl::Overlay::get()->hide(true);
+                tsl::setNextOverlay("sdmc:/switch/.overlays/ovlmenu.ovl", "--comboReturn");
+                tsl::Overlay::get()->close();
                 return true;
             }
             return false;
