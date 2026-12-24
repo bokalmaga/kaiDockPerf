@@ -70,6 +70,6 @@ jobs:
 
           **Read the disclaimer in the README before installing.** Use at your own risk.
           EOF
-            gh release create "$GITHUB_REF_NAME" "${{ steps.pack.outputs.zip }}" \
+            gh release create "$GITHUB_REF_NAME" --draft "${{ steps.pack.outputs.zip }}" \
               --title "kaiDockPerf $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
           fi
