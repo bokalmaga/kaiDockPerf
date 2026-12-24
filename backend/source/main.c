@@ -481,12 +481,6 @@ return rc;
 case DockPerfCommand_SetProfile:
 case DockPerfCommand_DeleteProfile:
 case DockPerfCommand_SetGlobal: {
-    static Mutex save_lock = { 0 };
-    static Config next;
-    mutexLock(&save_lock);
-
-    next = shared.config;
-    mutexUnlock(&shared.lock);
 mutexLock(&shared.lock);
 Config next = shared.config;
 bool ok;
@@ -895,8 +889,6 @@ now[i] = 0;
 fprintf(out, " service=clkrst %s_rc=0x%08" PRIx32, clock_names[i], (uint32_t)rc);
 } else
 fprintf(out, " %s_hz=%" PRIu32, clock_names[i], now[i]);
-      idle_now[i] = now[i];
-    }
 }
 // The profile, the hold and what the game is told.
 mutexLock(&shared.lock);
