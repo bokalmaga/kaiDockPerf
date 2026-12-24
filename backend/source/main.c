@@ -519,8 +519,8 @@ mutexLock(&shared.lock);
 shared.config_dirty = true;
 }
 mutexUnlock(&shared.lock);
-                mutexUnlock(&save_lock);
-*output_size = 0;
+mutexUnlock(&save_lock);
+                *output_size = 0;
 return rc;
 }
 case DockPerfCommand_GetGlobal:
@@ -576,7 +576,6 @@ shared.launch.report_pending = true;
 } else
 rc = ResultNotFound;
 mutexUnlock(&shared.lock);
-                mutexUnlock(&save_lock);
 *output_size = 0;
 return rc;
 }
@@ -896,6 +895,8 @@ now[i] = 0;
 fprintf(out, " service=clkrst %s_rc=0x%08" PRIx32, clock_names[i], (uint32_t)rc);
 } else
 fprintf(out, " %s_hz=%" PRIu32, clock_names[i], now[i]);
+                        idle_now[i] = now[i];
+                }
 }
 // The profile, the hold and what the game is told.
 mutexLock(&shared.lock);
