@@ -430,7 +430,7 @@ public:
         exitItem->setClickListener([](u64 keys) {
             if (keys & HidNpadButton_A) {
                 ult::launchingOverlay.store(true, std::memory_order_release);
-                tsl::setNextOverlay("sdmc:/switch/.overlays/ovlmenu.ovl", "--comboReturnFrom dockperf.ovl");
+                if (FILE* f = std::fopen("sdmc:/config/ultrahand/.exit_to_game", "wb")) std::fclose(f);
                 tsl::Overlay::get()->close();
                 return true;
             }
