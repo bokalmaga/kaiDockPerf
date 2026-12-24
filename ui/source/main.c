@@ -19,7 +19,6 @@
 #include "rates.h"
 #include "ui_strings.h"
 
-#define UI_VERSION "1"
 #define SEEN_PATH "sdmc:/kaihen/config/dockperf-seen.ini"
 #define KAIHEN_INI_PATH "sdmc:/kaihen/config/kaihen.ini"
 #define LOG_PATH "sdmc:/kaihen/logs/dockperf.log"

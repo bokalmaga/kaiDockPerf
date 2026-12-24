@@ -259,22 +259,22 @@ private:
             modeItem->setValue(modeName(profile.mode));
         }
         char buf[32];
-        if (cpuItem) {
+        if (cpuItem && profile.cpu_hz != lastCpuHz) { lastCpuHz = profile.cpu_hz;
             formatRateLabel(profile.cpu_hz, buf, sizeof(buf));
             cpuItem->setValue(buf);
         }
-        if (gpuItem) {
+        if (gpuItem && profile.gpu_hz != lastGpuHz) { lastGpuHz = profile.gpu_hz;
             formatRateLabel(profile.gpu_hz, buf, sizeof(buf));
             gpuItem->setValue(buf);
         }
-        if (memItem) {
+        if (memItem && profile.mem_hz != lastMemHz) { lastMemHz = profile.mem_hz;
             formatRateLabel(profile.mem_hz, buf, sizeof(buf));
             memItem->setValue(buf);
         }
-        if (applyItem) {
+        if (applyItem) { const char *txt = (dirty || limitDirty) ? "Pending changes" : applyNote; if (std::strcmp(txt, lastApplyText) != 0) { std::snprintf(lastApplyText, sizeof(lastApplyText), "%s", txt); applyItem->setValue(lastApplyText); } } if (false) {
             applyItem->setValue((dirty || limitDirty) ? "Pending changes" : applyNote);
         }
-        if (limitItem) {
+        if (limitItem && tempLimit != lastTempLimit) { lastTempLimit = tempLimit;
             if (tempLimit) {
                 std::snprintf(buf, sizeof(buf), "%u\u00B0C", static_cast<unsigned>(tempLimit));
             } else {
@@ -424,16 +424,6 @@ public:
         });
         list->addItem(applyItem);
 
-        // One press back to the game; changes not applied are dropped.
-        auto* exitItem = new tsl::elm::ListItem("Exit", "");
-        exitItem->setClickListener([](u64 keys) {
-            if (keys & HidNpadButton_A) {
-                tsl::Overlay::get()->close();
-                return true;
-            }
-            return false;
-        });
-        list->addItem(exitItem);
 
         syncLabels();
         frame->setContent(list);
