@@ -1,6 +1,7 @@
-// DockPerf overlay: pick Mode / CPU / GPU / MEM, then press "Apply & Save".
+// DockPerf overlay: live clocks, temperature and power; pick Mode / CPU / GPU / MEM, then press "Apply & Save".
 #define TESLA_INIT_IMPL
 #include <tesla.hpp>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 
@@ -78,6 +79,17 @@ const char* const kReasonLabels[DockPerfReason_Count] = {
 };
 #endif
 
+// "MEM 2133", or "MEM 2133\u21923200" while the saved rate is not the live one yet.
+void formatClock(const char* name, uint32_t liveHz, uint32_t savedHz, char* out, size_t outSize) {
+    const unsigned live = liveHz / 1000000u;
+    const unsigned saved = savedHz / 1000000u;
+    if (saved && saved != live) {
+        std::snprintf(out, outSize, "%s %u\u2192%u", name, live, saved);
+    } else {
+        std::snprintf(out, outSize, "%s %u", name, live);
+    }
+}
+
 bool sameKey(const DockPerfKey& a, const DockPerfKey& b) {
     return a.kind == b.kind && std::memcmp(a.key, b.key, sizeof(a.key)) == 0;
 }
@@ -89,6 +101,7 @@ private:
     Client client{};
     DockPerfStatus status{};
     DockPerfProfile profile{};   // the profile being edited; sent only by Apply & Save
+    DockPerfProfile saved{};     // what the backend has stored, for the targets
     DockPerfKey key{};
     bool hasStatus = false;
     bool hasKey = false;
@@ -99,7 +112,8 @@ private:
     unsigned ticks = 0;
 
     char lineApp[80] = "App ID: None (Home)  Profile: System";
-    char lineClocks[80] = "CPU: ---  GPU: ---  MEM: --- MHz";
+    char lineClocks[96] = "CPU ---  GPU ---  MEM --- MHz";
+    char lineSensors[80] = "Temp: --  Power: --";
     char lineStatus[80] = "Status: Standby";
     char applyNote[24] = "";
 
@@ -118,6 +132,7 @@ private:
             profile.mode = DockPerfMode_Docked;
             profile.set_mask = (key.kind == DockPerfKey_Default) ? DockPerfField_All : DockPerfField_Mode;
         }
+        saved = profile;
         dirty = false;
     }
 
@@ -162,12 +177,26 @@ private:
         }
 
         if (hasStatus && (status.cpu_hz || status.gpu_hz || status.mem_hz)) {
-            std::snprintf(lineClocks, sizeof(lineClocks), "CPU: %u  GPU: %u  MEM: %u MHz",
-                          status.cpu_hz / 1000000u,
-                          status.gpu_hz / 1000000u,
-                          status.mem_hz / 1000000u);
+            char cpu[32], gpu[32], mem[32];
+            formatClock("CPU", status.cpu_hz, saved.cpu_hz, cpu, sizeof(cpu));
+            formatClock("GPU", status.gpu_hz, saved.gpu_hz, gpu, sizeof(gpu));
+            formatClock("MEM", status.mem_hz, saved.mem_hz, mem, sizeof(mem));
+            std::snprintf(lineClocks, sizeof(lineClocks), "%s  %s  %s MHz", cpu, gpu, mem);
         } else {
-            std::snprintf(lineClocks, sizeof(lineClocks), "CPU: ---  GPU: ---  MEM: --- MHz");
+            std::snprintf(lineClocks, sizeof(lineClocks), "CPU ---  GPU ---  MEM --- MHz");
+        }
+
+        if (hasStatus) {
+            char temp[32] = "--";
+            if (status.soc_mc != INT32_MIN) {
+                std::snprintf(temp, sizeof(temp), "%d / %d\u00B0C",
+                              static_cast<int>(status.soc_mc / 1000),
+                              static_cast<int>(status.soc_limit_mc / 1000));
+            }
+            std::snprintf(lineSensors, sizeof(lineSensors), "Temp: %s   Power: %s", temp,
+                          (status.flags & DockPerfStatus_Plugged) ? "Charger" : "Battery");
+        } else {
+            std::snprintf(lineSensors, sizeof(lineSensors), "Temp: --   Power: --");
         }
 
         const char* st = "Standby";
@@ -268,9 +297,10 @@ public:
         list->addItem(new tsl::elm::CustomDrawer([this](tsl::gfx::Renderer* renderer, s32 x, s32 y, s32 w, s32 h) {
             (void)w; (void)h;
             renderer->drawString(lineApp, false, x + 10, y + 20, 16, renderer->a(tsl::style::color::ColorText));
-            renderer->drawString(lineClocks, false, x + 10, y + 40, 16, renderer->a(tsl::style::color::ColorHighlight));
-            renderer->drawString(lineStatus, false, x + 10, y + 60, 15, renderer->a(tsl::style::color::ColorDescription));
-        }), 74);
+            renderer->drawString(lineClocks, false, x + 10, y + 40, 15, renderer->a(tsl::style::color::ColorHighlight));
+            renderer->drawString(lineSensors, false, x + 10, y + 60, 15, renderer->a(tsl::style::color::ColorText));
+            renderer->drawString(lineStatus, false, x + 10, y + 80, 15, renderer->a(tsl::style::color::ColorDescription));
+        }), 94);
 
         profileHeader = new tsl::elm::CategoryHeader(targetingGame ? "Active Game Profile" : "Default Profile");
         list->addItem(profileHeader);
