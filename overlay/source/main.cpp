@@ -90,6 +90,15 @@ void formatClock(const char* name, uint32_t liveHz, uint32_t savedHz, char* out,
     }
 }
 
+// The next lower temperature limit offered, wrapping back to the highest.
+uint32_t lowerTempLimit(uint32_t current) {
+    static const uint32_t limits[] = { 75, 70, 65, 60, 55, 50 };
+    for (uint32_t limit : limits) {
+        if (limit < current) return limit;
+    }
+    return limits[0];
+}
+
 bool sameKey(const DockPerfKey& a, const DockPerfKey& b) {
     return a.kind == b.kind && std::memcmp(a.key, b.key, sizeof(a.key)) == 0;
 }
@@ -108,6 +117,8 @@ private:
     bool targetingGame = false;
     bool dirty = false;          // the profile has changes that are not applied yet
     bool dockPerfOn = true;      // the global Enabled setting
+    uint32_t tempLimit = 0;      // degrees C, 0 until read; sent only by Apply & Save
+    bool limitDirty = false;
     u64 lastTick = 0;
     unsigned ticks = 0;
 
@@ -122,6 +133,7 @@ private:
     tsl::elm::ListItem* cpuItem = nullptr;
     tsl::elm::ListItem* gpuItem = nullptr;
     tsl::elm::ListItem* memItem = nullptr;
+    tsl::elm::ListItem* limitItem = nullptr;
     tsl::elm::ListItem* applyItem = nullptr;
 
     // Reads the profile the backend has for the current key (the game's, or the default).
@@ -141,6 +153,9 @@ private:
         DockPerfGlobal global;
         if ((ticks % 4) == 0 && client_get_global(&client, &global)) {
             dockPerfOn = global.enabled != 0;
+            if (!limitDirty) {
+                tempLimit = global.soc_limit_c;
+            }
         }
 
         DockPerfKey wanted{};
@@ -257,24 +272,57 @@ private:
             memItem->setValue(buf);
         }
         if (applyItem) {
-            applyItem->setValue(dirty ? "Pending changes" : applyNote);
+            applyItem->setValue((dirty || limitDirty) ? "Pending changes" : applyNote);
+        }
+        if (limitItem) {
+            if (tempLimit) {
+                std::snprintf(buf, sizeof(buf), "%u\u00B0C", static_cast<unsigned>(tempLimit));
+            } else {
+                std::snprintf(buf, sizeof(buf), "--");
+            }
+            limitItem->setValue(buf);
         }
     }
 
     void edited() {
         dirty = true;
+        noteCleared();
+    }
+
+    void noteCleared() {
         applyNote[0] = '\0';
         syncLabels();
     }
 
+    // The temperature limit is a global setting; clocks resume 10 C under it.
+    bool sendLimit() {
+        DockPerfGlobal global;
+        if (!client_get_global(&client, &global)) return false;
+        global.soc_limit_c = tempLimit;
+        global.soc_resume_c = tempLimit - 10;
+        return R_SUCCEEDED(client_set_global(&client, &global));
+    }
+
     void apply() {
-        if (!dirty) {
+        if (!dirty && !limitDirty) {
             std::snprintf(applyNote, sizeof(applyNote), "Nothing to apply");
-        } else if (R_SUCCEEDED(client_set_profile(&client, &profile))) {
-            loadProfile();   // show what the backend stored
-            std::snprintf(applyNote, sizeof(applyNote), "Saved");
         } else {
-            std::snprintf(applyNote, sizeof(applyNote), "Failed");
+            bool ok = true;
+            if (dirty) {
+                if (R_SUCCEEDED(client_set_profile(&client, &profile))) {
+                    loadProfile();   // show what the backend stored
+                } else {
+                    ok = false;
+                }
+            }
+            if (limitDirty) {
+                if (sendLimit()) {
+                    limitDirty = false;
+                } else {
+                    ok = false;
+                }
+            }
+            std::snprintf(applyNote, sizeof(applyNote), ok ? "Saved" : "Failed");
         }
         syncLabels();
     }
@@ -353,6 +401,19 @@ public:
         });
         list->addItem(memItem);
 
+        limitItem = new tsl::elm::ListItem("Temp Limit", "--");
+        limitItem->setClickListener([this](u64 keys) {
+            if ((keys & HidNpadButton_A) && tempLimit) {
+                tempLimit = lowerTempLimit(tempLimit);
+                limitDirty = true;
+                noteCleared();
+                syncLabels();
+                return true;
+            }
+            return false;
+        });
+        list->addItem(limitItem);
+
         applyItem = new tsl::elm::ListItem("Apply & Save", "");
         applyItem->setClickListener([this](u64 keys) {
             if (keys & HidNpadButton_A) {
@@ -362,6 +423,17 @@ public:
             return false;
         });
         list->addItem(applyItem);
+
+        // One press back to the game; changes not applied are dropped.
+        auto* exitItem = new tsl::elm::ListItem("Exit", "");
+        exitItem->setClickListener([](u64 keys) {
+            if (keys & HidNpadButton_A) {
+                tsl::Overlay::get()->close();
+                return true;
+            }
+            return false;
+        });
+        list->addItem(exitItem);
 
         syncLabels();
         frame->setContent(list);
