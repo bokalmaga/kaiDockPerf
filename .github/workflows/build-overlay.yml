@@ -1,0 +1,63 @@
+name: Build DockPerf.ovl Only
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-overlay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0   # so git describe gives the same version as a release build
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Both pins are read from release.yml, so the two builds cannot drift apart.
+      - name: Read pinned versions
+        id: pins
+        run: |
+          rel=.github/workflows/release.yml
+          devkit=$(grep -oP 'DEVKIT_COMMIT:\s*\K[0-9a-f]{40}' "$rel" | head -n 1)
+          ultra=$(grep -oP 'libultrahand checkout --detach \K[0-9a-f]{40}' "$rel" | head -n 1)
+          test -n "$devkit" && test -n "$ultra"
+          echo "devkit=$devkit" >> "$GITHUB_OUTPUT"
+          echo "ultra=$ultra" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare ounce-devkit Dockerfile
+        run: |
+          git clone "https://github.com/ouncebrew/ounce-devkit.git" "$RUNNER_TEMP/ounce-devkit"
+          git -C "$RUNNER_TEMP/ounce-devkit" checkout --detach "${{ steps.pins.outputs.devkit }}"
+          sed -i 's/dkp-pacman -Sy --noconfirm devkitA64 &&//' "$RUNNER_TEMP/ounce-devkit/Dockerfile"
+
+      - name: Build or restore cached ounce-devkit image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ runner.temp }}/ounce-devkit
+          load: true
+          tags: ounce-devkit:latest
+          cache-from: type=gha,scope=ounce-devkit-${{ steps.pins.outputs.devkit }}
+          cache-to: type=gha,mode=max,scope=ounce-devkit-${{ steps.pins.outputs.devkit }}
+
+      - name: Fetch pinned libultrahand
+        run: |
+          rm -rf overlay/lib/libultrahand
+          git clone "https://github.com/ppkantorski/libultrahand.git" overlay/lib/libultrahand
+          git -C overlay/lib/libultrahand checkout --detach "${{ steps.pins.outputs.ultra }}"
+
+      - name: Build DockPerf.ovl
+        run: |
+          version=$(git describe --tags --always)
+          version=${version#v}
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/work -w /work ounce-devkit:latest \
+            make -C overlay DEVKITPRO=/opt/devkitpro VERSION="$version"
+          mkdir -p "$RUNNER_TEMP/out/switch/.overlays"
+          cp "$(find overlay -name DockPerf.ovl | head -n 1)" "$RUNNER_TEMP/out/switch/.overlays/DockPerf.ovl"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DockPerf-ovl-only
+          path: ${{ runner.temp }}/out
+          include-hidden-files: true
+          if-no-files-found: error
