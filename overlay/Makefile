@@ -15,7 +15,7 @@ INC := -I../common -I../ui/source -I../backend/source -I$(KAIHEN_INCLUDE) -I$(LI
        -I$(ULTRA_DIR)/libtesla/include -I$(ULTRA_DIR)/libultra/include -I$(ULTRA_DIR)/common \
        -isystem stub_inc
 
-COMMON_FLAGS := $(ARCH) -O2 -Wall -ffunction-sections -fdata-sections -MMD -MP \
+COMMON_FLAGS := -ffunction-sections -fdata-sections $(ARCH) -O2 -Wall -ffunction-sections -fdata-sections -MMD -MP \
                 -D__SWITCH__ -D__SWITCH2__ -DULTRAHAND_OUNCE_BACKEND -DULTRAHAND_NO_CURL \
                 -DAPP_VERSION=\"$(VERSION)\" $(INC)
 

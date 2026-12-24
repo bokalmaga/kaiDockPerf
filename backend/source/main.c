@@ -219,7 +219,7 @@ static bool read_focus(FILE *log, const Services *services, u64 program_id)
         fprintf(log, " pdm_rc=0x%08" PRIx32, (uint32_t)rc);
     int applet_event = -1;
     bool focus = false;
-    if (log) { for (s32 i = 0; i < count; i++) {
+    for (s32 i = 0; i < count; i++) {
         const PdmPlayEvent *event = &events[i];
         if (event->play_event_type != PdmPlayEventType_Applet)
             continue;
@@ -297,15 +297,15 @@ if (R_SUCCEEDED(rc) && count > 0) {
 if (count > MAX_MODULES)
 count = MAX_MODULES;
 fprintf(log, " modules=%" PRId32, (int32_t)count);
-if (log) { for (s32 i = 0; i < count; i++) {
-char id[DOCKPERF_BUILD_ID_SIZE * 2 + 1];
+for (s32 i = 0; i < count; i++) {
+if (log) { char id[DOCKPERF_BUILD_ID_SIZE * 2 + 1];
 format_id(id, modules[i].build_id, DOCKPERF_BUILD_ID_SIZE);
 fprintf(log, " m%" PRId32 "=%s@%010" PRIx64 "+%" PRIx64, (int32_t)i, id,
 (uint64_t)modules[i].base_address, (uint64_t)modules[i].size);
 }
 memcpy(launch->build_id, modules[count >= 2 ? 1 : 0].build_id, DOCKPERF_BUILD_ID_SIZE);
 launch->identified = true;
-char id[DOCKPERF_BUILD_ID_SIZE * 2 + 1];
+if (log) { char id[DOCKPERF_BUILD_ID_SIZE * 2 + 1];
 format_id(id, launch->build_id, DOCKPERF_BUILD_ID_SIZE);
 fprintf(log, " build_id=%s", id);
 }
@@ -961,7 +961,7 @@ if (pid)
 fprintf(out, " report_op=%u report_perf=%u seq=%" PRIu32 " module=%d", op, perf, launch.command.seq,
 launch.registered);
 if (registration_new) {
-char id[DOCKPERF_BUILD_ID_SIZE * 2 + 1];
+if (log) { char id[DOCKPERF_BUILD_ID_SIZE * 2 + 1];
 format_id(id, launch.module_build_id, DOCKPERF_BUILD_ID_SIZE);
 fprintf(out, " module_event=registered module_version=%" PRIu32 " mailbox=0x%010" PRIx64
 " module_build_id=%s", launch.module_version, (uint64_t)launch.mailbox, id);
