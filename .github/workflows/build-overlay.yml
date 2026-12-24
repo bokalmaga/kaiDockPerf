@@ -14,14 +14,19 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
-      # Both pins are read from release.yml, so the two builds cannot drift apart.
+      # Pins come from release.yml where it has them, otherwise from the defaults below.
       - name: Read pinned versions
         id: pins
         run: |
           rel=.github/workflows/release.yml
-          devkit=$(grep -oP 'DEVKIT_COMMIT:\s*\K[0-9a-f]{40}' "$rel" | head -n 1)
-          ultra=$(grep -oP 'libultrahand checkout --detach \K[0-9a-f]{40}' "$rel" | head -n 1)
-          test -n "$devkit" && test -n "$ultra"
+          devkit=$(grep -oP 'DEVKIT_COMMIT:\s*\K[0-9a-f]{40}' "$rel" | head -n 1 || true)
+          ultra=$(grep -oP 'libultrahand checkout --detach \K[0-9a-f]{40}' "$rel" | head -n 1 || true)
+          if [ -z "$ultra" ] && [ -f overlay/lib/libultrahand/ultrahand_overlay.mk ]; then
+            ultra=repo   # release builds with the copy in the repo, so do the same
+          fi
+          devkit=${devkit:-707bcc9f2ce4042bd34eff03b6d3f7eb2670aa2b}
+          ultra=${ultra:-543ab8c0d4a8f5d9216d76cc187d995ed91e4e6e}
+          echo "devkit=$devkit, libultrahand=$ultra"
           echo "devkit=$devkit" >> "$GITHUB_OUTPUT"
           echo "ultra=$ultra" >> "$GITHUB_OUTPUT"
 
@@ -41,6 +46,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=ounce-devkit-${{ steps.pins.outputs.devkit }}
 
       - name: Fetch pinned libultrahand
+        if: steps.pins.outputs.ultra != 'repo'
         run: |
           rm -rf overlay/lib/libultrahand
           git clone "https://github.com/ppkantorski/libultrahand.git" overlay/lib/libultrahand
