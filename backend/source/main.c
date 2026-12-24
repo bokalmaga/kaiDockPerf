@@ -176,7 +176,7 @@ static void log_rates(FILE *log, Services *services, int clock, RateTable *last,
                 (uint64_t)elapsed_ms, clock_names[clock], rates.result, rates.type, rates.count);
         for (s32 i = 0; i < shown; i++)
             fprintf(log, "%s%" PRIu32, i ? "," : "", rates.hz[i]);
-        fputc('\n', log); }
+        fputc('\n', log);
         rates.valid = true;
         *last = rates;
     }
@@ -298,18 +298,18 @@ if (count > MAX_MODULES)
 count = MAX_MODULES;
 fprintf(log, " modules=%" PRId32, (int32_t)count);
 for (s32 i = 0; i < count; i++) {
-if (log) { char id[DOCKPERF_BUILD_ID_SIZE * 2 + 1];
+char id[DOCKPERF_BUILD_ID_SIZE * 2 + 1];
 format_id(id, modules[i].build_id, DOCKPERF_BUILD_ID_SIZE);
 fprintf(log, " m%" PRId32 "=%s@%010" PRIx64 "+%" PRIx64, (int32_t)i, id,
 (uint64_t)modules[i].base_address, (uint64_t)modules[i].size);
 }
 memcpy(launch->build_id, modules[count >= 2 ? 1 : 0].build_id, DOCKPERF_BUILD_ID_SIZE);
 launch->identified = true;
-if (log) { char id[DOCKPERF_BUILD_ID_SIZE * 2 + 1];
+char id[DOCKPERF_BUILD_ID_SIZE * 2 + 1];
 format_id(id, launch->build_id, DOCKPERF_BUILD_ID_SIZE);
 fprintf(log, " build_id=%s", id);
 }
-fputc('\n', log); }
+fputc('\n', log);
 }
 // The build ID the profile is looked up by: Loader's, or the module's with [test] identify = module.
 static const u8 *launch_build_id(const Launch *launch, const TestConfig *test)
@@ -961,7 +961,7 @@ if (pid)
 fprintf(out, " report_op=%u report_perf=%u seq=%" PRIu32 " module=%d", op, perf, launch.command.seq,
 launch.registered);
 if (registration_new) {
-if (log) { char id[DOCKPERF_BUILD_ID_SIZE * 2 + 1];
+char id[DOCKPERF_BUILD_ID_SIZE * 2 + 1];
 format_id(id, launch.module_build_id, DOCKPERF_BUILD_ID_SIZE);
 fprintf(out, " module_event=registered module_version=%" PRIu32 " mailbox=0x%010" PRIx64
 " module_build_id=%s", launch.module_version, (uint64_t)launch.mailbox, id);
