@@ -1,4 +1,3 @@
-#include <sys/stat.h>
 // DockPerf overlay: live clocks, temperature and power; pick Mode / CPU / GPU / MEM, then press "Apply & Save".
 #define TESLA_INIT_IMPL
 #include <tesla.hpp>
@@ -429,8 +428,6 @@ public:
         auto* exitItem = new tsl::elm::ListItem("Exit", "");
         exitItem->setClickListener([](u64 keys) {
             if (keys & HidNpadButton_A) {
-                ult::launchingOverlay.store(true, std::memory_order_release);
-                if (FILE* f = std::fopen("sdmc:/config/ultrahand/.exit_to_game", "wb")) std::fclose(f);
                 tsl::Overlay::get()->close();
                 return true;
             }
