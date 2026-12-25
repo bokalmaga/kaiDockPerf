@@ -16,7 +16,7 @@ KAIHEN_INCLUDE ?= ../third_party/kaihen/libkaihen/include
 
 TARGET := dockperf
 BUILD := build
-SOURCES := main config hold policy logsink seen apm_boost apm_io_switch
+SOURCES := main services clocks sensors ipc mailbox config hold policy logsink seen apm_boost apm_io_switch
 CC := $(DEVKITA64)/bin/aarch64-none-elf-gcc
 ELF2NSO := $(DEVKITPRO)/tools/bin/elf2nso
 ARCH := $(SWITCH2_CPU) -mtp=soft -fPIE
