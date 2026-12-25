@@ -11,7 +11,7 @@
 #include "../ui/source/kaihen_ini.h"
 #include "../ui/source/module.h"
 #include "../ui/source/rates.h"
-#include "../ui/source/ui_bars.h"
+#include "../ui/source/ui_strings.h"
 
 static char dir[256];
 
@@ -220,18 +220,6 @@ static void test_rates(void)
     assert(!strcmp(text, "3200 MHz"));
 }
 
-static void test_ui_bars(void)
-{
-    assert(color_for_ratio(1.0f) == COL_GOOD);
-    assert(color_for_ratio(0.95f) == COL_GOOD);
-    assert(color_for_ratio(0.75f) == COL_WARN);
-    assert(color_for_ratio(0.49f) == COL_BAD);
-    assert(color_for_temp(75.0f, 75.0f) == COL_BAD);
-    assert(color_for_temp(70.0f, 75.0f) == COL_WARN);
-    assert(color_for_temp(64.9f, 75.0f) == COL_GOOD);
-    assert(color_for_temp(40.0f, 0.0f) == COL_NEUTRAL);
-}
-
 static void test_game_grouping(void)
 {
     GameEntry entries[] = {
@@ -254,7 +242,6 @@ int main(void)
     test_games();
     test_game_grouping();
     test_rates();
-    test_ui_bars();
     printf("dockperf ui host checks passed: kaihen.ini, module, games, rates.\n");
     return 0;
 }

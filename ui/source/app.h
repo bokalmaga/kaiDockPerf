@@ -115,7 +115,6 @@ typedef struct {
     unsigned log_count;
     int log_top;
     char message[160];
-    bool redraw;
     bool kaihen_ini_readable;
 } App;
 extern App app;

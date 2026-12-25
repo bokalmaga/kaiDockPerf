@@ -17,11 +17,6 @@ static const char *role_code(UiColor role)
     }
 }
 
-void ui_put_colored(const char *text, UiColor role)
-{
-    printf("%s%s\x1b[0m\x1b[37m", role_code(role), text);
-}
-
 void ui_append_colored(char *out, unsigned size, const char *text, UiColor role)
 {
     unsigned used = (unsigned)strlen(out);

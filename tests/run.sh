@@ -10,7 +10,7 @@ cc -std=gnu11 -Wall -Wextra -Wformat=2 -Werror -fsanitize=address,undefined -g \
 "$out"
 ui="$here/../ui/source"
 cc -std=gnu11 -Wall -Wextra -Wformat=2 -Werror -fsanitize=address,undefined -g \
-  -I"$here/../common" "$here/ui_test.c" "$ui/kaihen_ini.c" "$ui/module.c" "$ui/games.c" "$ui/rates.c" "$ui/ui_strings.c" "$ui/ui_bars.c" \
+  -I"$here/../common" "$here/ui_test.c" "$ui/kaihen_ini.c" "$ui/module.c" "$ui/games.c" "$ui/rates.c" "$ui/ui_strings.c" \
   "$src/seen.c" -o "$out-ui"
 "$out-ui"
 
