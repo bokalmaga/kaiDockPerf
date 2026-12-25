@@ -17,7 +17,7 @@ CFLAGS := $(ARCH) -std=gnu11 -O2 -Wall -Wextra -Werror -ffunction-sections -fdat
 LDFLAGS := $(ARCH) -specs=$(LIBOUNCE)/switch.specs -Wl,--gc-sections
 LIBS := -L$(LIBOUNCE)/lib -lnx
 
-OBJS := $(OUT)/main.o $(OUT)/client.o $(OUT)/games.o $(OUT)/kaihen_ini.o $(OUT)/module.o \
+OBJS := $(OUT)/main.o $(OUT)/text.o $(OUT)/model.o $(OUT)/screens.o $(OUT)/actions.o $(OUT)/client.o $(OUT)/games.o $(OUT)/kaihen_ini.o $(OUT)/module.o \
     $(OUT)/rates.o $(OUT)/installed.o $(OUT)/config.o $(OUT)/seen.o $(OUT)/ui_strings.o \
     $(OUT)/ui_bars.o $(OUT)/module_blob.o
 

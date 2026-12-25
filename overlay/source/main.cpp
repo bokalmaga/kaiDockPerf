@@ -21,27 +21,19 @@ extern "C" {
 #include "rates.h"
 }
 
+#include "labels.hpp"
+
 namespace {
-
-const char* modeName(uint8_t mode) {
-    switch (mode) {
-        case DockPerfMode_System:       return "System";
-        case DockPerfMode_Docked:       return "Docked";
-        case DockPerfMode_Handheld:     return "Handheld";
-        case DockPerfMode_HandheldPlus: return "Handheld+";
-        default:                        return "Unknown";
-    }
-}
-
-uint8_t nextMode(uint8_t mode) {
-    return (mode + 1) % 4;
-}
 
 bool hasBuildId(const uint8_t id[DOCKPERF_BUILD_ID_SIZE]) {
     for (int i = 0; i < DOCKPERF_BUILD_ID_SIZE; ++i) {
         if (id[i] != 0) return true;
     }
     return false;
+}
+
+bool sameKey(const DockPerfKey& a, const DockPerfKey& b) {
+    return a.kind == b.kind && std::memcmp(a.key, b.key, sizeof(a.key)) == 0;
 }
 
 // The next rate to offer after currentHz. The range comes from the backend: the rates are
@@ -61,47 +53,26 @@ uint32_t nextOfferedRate(Client* client, int clockIdx, uint32_t currentHz) {
     return opts[0];
 }
 
-void formatRateLabel(uint32_t hz, char* out, size_t outSize) {
-    if (hz == 0) {
-        std::snprintf(out, outSize, "System (Auto)");
-    } else {
-        rates_format(hz, out, outSize);
-    }
+// A list item that runs action when A is pressed. The action says whether it used the press.
+template <typename Action>
+tsl::elm::ListItem* addButton(tsl::elm::List* list, const char* title, const char* value, Action action) {
+    auto* item = new tsl::elm::ListItem(title, value);
+    item->setClickListener([action](u64 keys) {
+        return (keys & HidNpadButton_A) && action();
+    });
+    list->addItem(item);
+    return item;
 }
 
-#ifdef DOCKPERF_STATUS_REASON_SHIFT   // newer backends also say why clocks are not held
-// Why clocks are or are not held, indexed by DockPerfReason (index 0 = an older backend).
-const char* const kReasonLabels[DockPerfReason_Count] = {
-    "Standby", "Holding custom clocks", "No game running", "DockPerf is off",
-    "This mode does not hold clocks", "Cannot find the game", "Game not in focus", "Plug in the charger",
-    "Power mode unknown", "Docked: system clocks", "Battery below floor", "No temperature reading",
-    "Too hot: cooling down", "Clock change failed", "Waiting to start",
+// One of the CPU / GPU / MEM rows.
+struct ClockRow {
+    const char* title;
+    int rate;                               // RateCpu, RateGpu or RateMem
+    uint32_t DockPerfProfile::*hz;          // the profile field it edits
+    uint32_t mask;                          // its bit in set_mask
+    tsl::elm::ListItem* item = nullptr;
+    uint32_t shownHz = UINT32_MAX;          // what the item currently shows
 };
-#endif
-
-// "MEM 2133", or "MEM 2133\u21923200" while the saved rate is not the live one yet.
-void formatClock(const char* name, uint32_t liveHz, uint32_t savedHz, char* out, size_t outSize) {
-    const unsigned live = liveHz / 1000000u;
-    const unsigned saved = savedHz / 1000000u;
-    if (saved && saved != live) {
-        std::snprintf(out, outSize, "%s %u\u2192%u", name, live, saved);
-    } else {
-        std::snprintf(out, outSize, "%s %u", name, live);
-    }
-}
-
-// The next lower temperature limit offered, wrapping back to the highest.
-uint32_t lowerTempLimit(uint32_t current) {
-    static const uint32_t limits[] = { 75, 70, 65, 60, 55, 50 };
-    for (uint32_t limit : limits) {
-        if (limit < current) return limit;
-    }
-    return limits[0];
-}
-
-bool sameKey(const DockPerfKey& a, const DockPerfKey& b) {
-    return a.kind == b.kind && std::memcmp(a.key, b.key, sizeof(a.key)) == 0;
-}
 
 } // namespace
 
@@ -128,13 +99,21 @@ private:
     char lineStatus[80] = "Status: Standby";
     char applyNote[24] = "";
 
+    ClockRow clocks[3] = {
+        { "CPU", RateCpu, &DockPerfProfile::cpu_hz, DockPerfField_Cpu },
+        { "GPU", RateGpu, &DockPerfProfile::gpu_hz, DockPerfField_Gpu },
+        { "MEM", RateMem, &DockPerfProfile::mem_hz, DockPerfField_Mem },
+    };
     tsl::elm::CategoryHeader* profileHeader = nullptr;
     tsl::elm::ListItem* modeItem = nullptr;
-    tsl::elm::ListItem* cpuItem = nullptr;
-    tsl::elm::ListItem* gpuItem = nullptr;
-    tsl::elm::ListItem* memItem = nullptr;
     tsl::elm::ListItem* limitItem = nullptr;
     tsl::elm::ListItem* applyItem = nullptr;
+    uint32_t shownLimit = UINT32_MAX;
+    char shownApply[32] = "";
+
+    const char* profileTitle() const {
+        return targetingGame ? "Active Game Profile" : "Default Profile";
+    }
 
     // Reads the profile the backend has for the current key (the game's, or the default).
     void loadProfile() {
@@ -148,26 +127,26 @@ private:
         dirty = false;
     }
 
-    void refreshData() {
-        hasStatus = client_status(&client, &status);
+    // Global settings, read every fourth refresh.
+    void refreshGlobal() {
         DockPerfGlobal global;
-        if ((ticks % 4) == 0 && client_get_global(&client, &global)) {
-            dockPerfOn = global.enabled != 0;
-            if (!limitDirty) {
-                tempLimit = global.soc_limit_c;
-            }
+        if ((ticks % 4) != 0 || !client_get_global(&client, &global)) return;
+        dockPerfOn = global.enabled != 0;
+        if (!limitDirty) {
+            tempLimit = global.soc_limit_c;
         }
+    }
 
+    // Which profile to edit: the running game's, or the default.
+    void refreshProfile() {
         DockPerfKey wanted{};
-        bool game = false;
-        if (hasStatus && (status.flags & DockPerfStatus_Running) && hasBuildId(status.build_id)) {
+        targetingGame = hasStatus && (status.flags & DockPerfStatus_Running) && hasBuildId(status.build_id);
+        if (targetingGame) {
             wanted.kind = DockPerfKey_Build;
             std::memcpy(wanted.key, status.build_id, DOCKPERF_BUILD_ID_SIZE);
-            game = true;
         } else {
             wanted.kind = DockPerfKey_Default;
         }
-        targetingGame = game;
 
         // A new game or a first read: start again from what the backend has, dropping any draft.
         // Otherwise, with nothing pending, pick up outside changes every few seconds.
@@ -179,123 +158,65 @@ private:
         } else if (!dirty && (ticks % 4) == 0) {
             loadProfile();
         }
+    }
+
+    void refreshData() {
+        hasStatus = client_status(&client, &status);
+        refreshGlobal();
+        refreshProfile();
         ++ticks;
     }
 
-    uint32_t lastCpuHz = UINT32_MAX, lastGpuHz = UINT32_MAX, lastMemHz = UINT32_MAX;
-    uint32_t lastTempLimit = UINT32_MAX;
-    char lastApplyText[32] = {0};
+    void syncStatusLines() {
+        labels::formatAppLine(hasStatus, status, profile.mode, lineApp, sizeof(lineApp));
+        labels::formatClockLine(hasStatus, status, saved, lineClocks, sizeof(lineClocks));
+        labels::formatSensorLine(hasStatus, status, lineSensors, sizeof(lineSensors));
+        std::snprintf(lineStatus, sizeof(lineStatus), "Status: %s",
+                      labels::statusText(client.state == ClientOffline, hasStatus, status, dockPerfOn));
+    }
 
-    void syncLabels() {
-        const char* profStr = modeName(profile.mode);
-        if (hasStatus && (status.flags & DockPerfStatus_Running) && status.program_id != 0) {
-            std::snprintf(lineApp, sizeof(lineApp), "App: %016llX  Profile: %s",
-                          static_cast<unsigned long long>(status.program_id), profStr);
-        } else {
-            std::snprintf(lineApp, sizeof(lineApp), "App ID: None (Home)  Profile: %s", profStr);
-        }
-
-        if (hasStatus && (status.cpu_hz || status.gpu_hz || status.mem_hz)) {
-            char cpu[32], gpu[32], mem[32];
-            formatClock("CPU", status.cpu_hz, saved.cpu_hz, cpu, sizeof(cpu));
-            formatClock("GPU", status.gpu_hz, saved.gpu_hz, gpu, sizeof(gpu));
-            formatClock("MEM", status.mem_hz, saved.mem_hz, mem, sizeof(mem));
-            std::snprintf(lineClocks, sizeof(lineClocks), "%s  %s  %s MHz", cpu, gpu, mem);
-        } else {
-            std::snprintf(lineClocks, sizeof(lineClocks), "CPU ---  GPU ---  MEM --- MHz");
-        }
-
-        if (hasStatus) {
-            char temp[32] = "--";
-            if (status.soc_mc != INT32_MIN) {
-                std::snprintf(temp, sizeof(temp), "%d / %d\u00B0C",
-                              static_cast<int>(status.soc_mc / 1000),
-                              static_cast<int>(status.soc_limit_mc / 1000));
-            }
-            std::snprintf(lineSensors, sizeof(lineSensors), "Temp: %s   Power: %s", temp,
-                          (status.flags & DockPerfStatus_Plugged) ? "Charger" : "Battery");
-        } else {
-            std::snprintf(lineSensors, sizeof(lineSensors), "Temp: --   Power: --");
-        }
-
-        const char* st = "Standby";
-        if (client.state == ClientOffline) {
-            st = "Offline (INI fallback)";
-        } else if (!hasStatus) {
-            st = "Connecting to backend...";
-        } else {
-            // Say why clocks are not held, from the flags every backend sends.
-            const uint32_t f = status.flags;
-            if (!dockPerfOn) {
-                st = "DockPerf is off";
-            } else if (f & DockPerfStatus_Holding) {
-                st = "Holding custom clocks";
-            } else if (!(f & DockPerfStatus_Running)) {
-                st = "No game running";
-            } else if (f & DockPerfStatus_Hot) {
-                st = "Too hot: cooling down";
-            } else if (!(f & DockPerfStatus_Plugged)) {
-                st = "Plug in the charger";
-            } else if (f & DockPerfStatus_RealDocked) {
-                st = "Docked: system clocks";
-            } else if (!(f & DockPerfStatus_Focus)) {
-                st = "Game not in focus";
-            } else if (f & DockPerfStatus_Failed) {
-                st = "Failed: restart the game";
-            } else {
-                st = "Waiting to start";
-            }
-#ifdef DOCKPERF_STATUS_REASON_SHIFT
-            const uint32_t reason = (status.flags >> DOCKPERF_STATUS_REASON_SHIFT) & 0xFFu;
-            if (status.flags & DockPerfStatus_Warm) {
-                st = "Warm: GPU stepped down";
-            } else if (reason != 0 && reason < DockPerfReason_Count) {
-                st = kReasonLabels[reason];
-            }
-#endif
-        }
-        std::snprintf(lineStatus, sizeof(lineStatus), "Status: %s", st);
-
+    // Item values are only set when they change.
+    void syncItems() {
         if (profileHeader) {
-            profileHeader->setText(targetingGame ? "Active Game Profile" : "Default Profile");
+            profileHeader->setText(profileTitle());
         }
         if (modeItem) {
-            modeItem->setValue(modeName(profile.mode));
+            modeItem->setValue(labels::modeName(profile.mode));
         }
         char buf[32];
-        if (cpuItem && profile.cpu_hz != lastCpuHz) { lastCpuHz = profile.cpu_hz;
-            formatRateLabel(profile.cpu_hz, buf, sizeof(buf));
-            cpuItem->setValue(buf);
-        }
-        if (gpuItem && profile.gpu_hz != lastGpuHz) { lastGpuHz = profile.gpu_hz;
-            formatRateLabel(profile.gpu_hz, buf, sizeof(buf));
-            gpuItem->setValue(buf);
-        }
-        if (memItem && profile.mem_hz != lastMemHz) { lastMemHz = profile.mem_hz;
-            formatRateLabel(profile.mem_hz, buf, sizeof(buf));
-            memItem->setValue(buf);
-        }
-        if (applyItem) { const char *txt = (dirty || limitDirty) ? "Pending changes" : applyNote; if (std::strcmp(txt, lastApplyText) != 0) { std::snprintf(lastApplyText, sizeof(lastApplyText), "%s", txt); applyItem->setValue(lastApplyText); } } if (false) {
-            applyItem->setValue((dirty || limitDirty) ? "Pending changes" : applyNote);
-        }
-        if (limitItem && tempLimit != lastTempLimit) { lastTempLimit = tempLimit;
-            if (tempLimit) {
-                std::snprintf(buf, sizeof(buf), "%u\u00B0C", static_cast<unsigned>(tempLimit));
-            } else {
-                std::snprintf(buf, sizeof(buf), "--");
+        for (ClockRow& row : clocks) {
+            const uint32_t hz = profile.*row.hz;
+            if (row.item && hz != row.shownHz) {
+                row.shownHz = hz;
+                labels::formatRate(hz, buf, sizeof(buf));
+                row.item->setValue(buf);
             }
+        }
+        if (applyItem) {
+            // A result note wins, so that "Failed" shows while the change is still pending.
+            const char* text = applyNote[0] ? applyNote : (dirty || limitDirty) ? "Pending changes" : "";
+            if (std::strcmp(text, shownApply) != 0) {
+                std::snprintf(shownApply, sizeof(shownApply), "%s", text);
+                applyItem->setValue(shownApply);
+            }
+        }
+        if (limitItem && tempLimit != shownLimit) {
+            shownLimit = tempLimit;
+            labels::formatTempLimit(tempLimit, buf, sizeof(buf));
             limitItem->setValue(buf);
         }
     }
 
-    void edited() {
-        dirty = true;
-        noteCleared();
+    void syncLabels() {
+        syncStatusLines();
+        syncItems();
     }
 
-    void noteCleared() {
+    // After any edit: drop the old "Saved" / "Failed" note and redraw.
+    bool edited() {
         applyNote[0] = '\0';
         syncLabels();
+        return true;
     }
 
     // The temperature limit is a global setting; clocks resume 10 C under it.
@@ -307,7 +228,7 @@ private:
         return R_SUCCEEDED(client_set_global(&client, &global));
     }
 
-    void apply() {
+    bool apply() {
         if (!dirty && !limitDirty) {
             std::snprintf(applyNote, sizeof(applyNote), "Nothing to apply");
         } else {
@@ -329,6 +250,14 @@ private:
             std::snprintf(applyNote, sizeof(applyNote), ok ? "Saved" : "Failed");
         }
         syncLabels();
+        return true;
+    }
+
+    void drawStatus(tsl::gfx::Renderer* renderer, s32 x, s32 y) {
+        renderer->drawString(lineApp, false, x + 10, y + 20, 16, renderer->a(tsl::style::color::ColorText));
+        renderer->drawString(lineClocks, false, x + 10, y + 40, 15, renderer->a(tsl::style::color::ColorHighlight));
+        renderer->drawString(lineSensors, false, x + 10, y + 60, 15, renderer->a(tsl::style::color::ColorText));
+        renderer->drawString(lineStatus, false, x + 10, y + 80, 15, renderer->a(tsl::style::color::ColorDescription));
     }
 
 public:
@@ -346,88 +275,37 @@ public:
         auto* frame = new tsl::elm::OverlayFrame("DockPerf", APP_VERSION);
         auto* list = new tsl::elm::List();
 
-        list->addItem(new tsl::elm::CustomDrawer([this](tsl::gfx::Renderer* renderer, s32 x, s32 y, s32 w, s32 h) {
-            (void)w; (void)h;
-            renderer->drawString(lineApp, false, x + 10, y + 20, 16, renderer->a(tsl::style::color::ColorText));
-            renderer->drawString(lineClocks, false, x + 10, y + 40, 15, renderer->a(tsl::style::color::ColorHighlight));
-            renderer->drawString(lineSensors, false, x + 10, y + 60, 15, renderer->a(tsl::style::color::ColorText));
-            renderer->drawString(lineStatus, false, x + 10, y + 80, 15, renderer->a(tsl::style::color::ColorDescription));
+        list->addItem(new tsl::elm::CustomDrawer([this](tsl::gfx::Renderer* renderer, s32 x, s32 y, s32, s32) {
+            drawStatus(renderer, x, y);
         }), 94);
 
-        profileHeader = new tsl::elm::CategoryHeader(targetingGame ? "Active Game Profile" : "Default Profile");
+        profileHeader = new tsl::elm::CategoryHeader(profileTitle());
         list->addItem(profileHeader);
 
-        modeItem = new tsl::elm::ListItem("Mode", "Docked");
-        modeItem->setClickListener([this](u64 keys) {
-            if (keys & HidNpadButton_A) {
-                profile.mode = nextMode(profile.mode);
-                profile.set_mask |= DockPerfField_Mode;
-                edited();
-                return true;
-            }
-            return false;
+        modeItem = addButton(list, "Mode", "Docked", [this] {
+            profile.mode = labels::nextMode(profile.mode);
+            profile.set_mask |= DockPerfField_Mode;
+            dirty = true;
+            return edited();
         });
-        list->addItem(modeItem);
 
-        cpuItem = new tsl::elm::ListItem("CPU", "System (Auto)");
-        cpuItem->setClickListener([this](u64 keys) {
-            if (keys & HidNpadButton_A) {
-                profile.cpu_hz = nextOfferedRate(&client, RateCpu, profile.cpu_hz);
-                profile.set_mask |= DockPerfField_Cpu;
-                edited();
-                return true;
-            }
-            return false;
+        for (ClockRow& row : clocks) {
+            row.item = addButton(list, row.title, "System (Auto)", [this, &row] {
+                profile.*row.hz = nextOfferedRate(&client, row.rate, profile.*row.hz);
+                profile.set_mask |= row.mask;
+                dirty = true;
+                return edited();
+            });
+        }
+
+        limitItem = addButton(list, "Temp Limit", "--", [this] {
+            if (!tempLimit) return false;   // not read yet
+            tempLimit = labels::lowerTempLimit(tempLimit);
+            limitDirty = true;
+            return edited();
         });
-        list->addItem(cpuItem);
 
-        gpuItem = new tsl::elm::ListItem("GPU", "System (Auto)");
-        gpuItem->setClickListener([this](u64 keys) {
-            if (keys & HidNpadButton_A) {
-                profile.gpu_hz = nextOfferedRate(&client, RateGpu, profile.gpu_hz);
-                profile.set_mask |= DockPerfField_Gpu;
-                edited();
-                return true;
-            }
-            return false;
-        });
-        list->addItem(gpuItem);
-
-        memItem = new tsl::elm::ListItem("MEM", "System (Auto)");
-        memItem->setClickListener([this](u64 keys) {
-            if (keys & HidNpadButton_A) {
-                profile.mem_hz = nextOfferedRate(&client, RateMem, profile.mem_hz);
-                profile.set_mask |= DockPerfField_Mem;
-                edited();
-                return true;
-            }
-            return false;
-        });
-        list->addItem(memItem);
-
-        limitItem = new tsl::elm::ListItem("Temp Limit", "--");
-        limitItem->setClickListener([this](u64 keys) {
-            if ((keys & HidNpadButton_A) && tempLimit) {
-                tempLimit = lowerTempLimit(tempLimit);
-                limitDirty = true;
-                noteCleared();
-                syncLabels();
-                return true;
-            }
-            return false;
-        });
-        list->addItem(limitItem);
-
-        applyItem = new tsl::elm::ListItem("Apply & Save", "");
-        applyItem->setClickListener([this](u64 keys) {
-            if (keys & HidNpadButton_A) {
-                apply();
-                return true;
-            }
-            return false;
-        });
-        list->addItem(applyItem);
-
+        applyItem = addButton(list, "Apply & Save", "", [this] { return apply(); });
 
         syncLabels();
         frame->setContent(list);
