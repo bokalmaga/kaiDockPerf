@@ -72,7 +72,8 @@ typedef struct {
     Launch launch;
     // The last sample's inputs, for the module's decision at launch.
     bool plugged, real_known, real_docked, hot;
-    LogSink *sink;
+    u64 log_size;       // published after each log write
+    unsigned log_lost;
     Services *services;
 } Shared;
 //----------------------------------------------------------------------------- the module's mailbox

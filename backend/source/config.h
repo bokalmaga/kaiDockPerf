@@ -60,7 +60,6 @@ int config_find(const Config *config, const DockPerfKey *key);
 // Adds or replaces the exception (or [default] for DockPerfKey_Default). False when full or invalid.
 bool config_set_profile(Config *config, const DockPerfProfile *profile);
 bool config_delete_profile(Config *config, const DockPerfKey *key);
-bool config_profile_valid(const DockPerfProfile *profile);
 bool config_global_valid(const DockPerfGlobal *global);
 
 const char *config_mode_name(unsigned mode);

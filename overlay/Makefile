@@ -12,10 +12,10 @@ VERSION ?= 1.0.3
 
 ARCH := $(SWITCH2_CPU) -mtp=soft -fPIE
 INC := -I../common -I../ui/source -I../backend/source -I$(KAIHEN_INCLUDE) -I$(LIBOUNCE)/include \
-       -I$(ULTRA_DIR)/libtesla/include -I$(ULTRA_DIR)/libultra/include -I$(ULTRA_DIR)/common \
-       -isystem stub_inc
+       -isystem $(ULTRA_DIR)/libtesla/include -isystem $(ULTRA_DIR)/libultra/include \
+       -isystem $(ULTRA_DIR)/common -isystem stub_inc
 
-COMMON_FLAGS := -ffunction-sections -fdata-sections $(ARCH) -O2 -Wall -ffunction-sections -fdata-sections -MMD -MP \
+COMMON_FLAGS := $(ARCH) -O2 -Wall -ffunction-sections -fdata-sections -MMD -MP \
                 -D__SWITCH__ -D__SWITCH2__ -DULTRAHAND_OUNCE_BACKEND -DULTRAHAND_NO_CURL \
                 -DAPP_VERSION=\"$(VERSION)\" $(INC)
 
@@ -34,6 +34,10 @@ C_OBJS := $(patsubst ../%.c,$(OUT)/shared/%.o,$(C_SRCS))
 OBJS := $(OUT)/main.o $(C_OBJS) $(ULTRA_OBJS)
 
 all: $(OUT)/$(TARGET).ovl
+
+# Our own sources build with warnings as errors; the third-party library does not.
+$(OUT)/main.o: CXXFLAGS += -Wextra -Wno-unused-parameter -Werror
+$(filter-out %/cJSON.o,$(C_OBJS)): CFLAGS += -Wextra -Werror
 
 $(OUT)/%.o: source/%.cpp
 	@mkdir -p $(dir $@)

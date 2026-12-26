@@ -491,7 +491,7 @@ void config_resolve(const Config *config, const unsigned char *build_id, unsigne
     out->set_mask = DockPerfField_All;
 }
 
-bool config_profile_valid(const DockPerfProfile *profile)
+static bool config_profile_valid(const DockPerfProfile *profile)
 {
     const uint32_t mask = profile->set_mask;
     if (profile->key.kind > DockPerfKey_Program || (mask & ~(uint32_t)DockPerfField_All))

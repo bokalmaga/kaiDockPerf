@@ -73,7 +73,6 @@ typedef struct {
 
 extern const char *const clock_names[ClockCount];
 
-bool supported_rate(const RateTable *rates, uint32_t hz);
 bool hold_active(const HoldState *hold);
 // One sample. Returns true when something happened that belongs in the log.
 bool hold_run(FILE *log, const ClockIo *io, const ApmIo *apm_io, const RateTable rates[ClockCount], HoldState *hold,

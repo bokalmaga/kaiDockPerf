@@ -5,7 +5,7 @@
 
 const char *const clock_names[ClockCount] = { "cpu", "gpu", "mem" };
 
-bool supported_rate(const RateTable *rates, uint32_t hz)
+static bool supported_rate(const RateTable *rates, uint32_t hz)
 {
     if (!rates->valid || rates->result)
         return false;

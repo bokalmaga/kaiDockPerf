@@ -10,7 +10,7 @@ PREFIX := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-
 OUT := build
 ARCH := $(SWITCH2_CPU) -mtp=soft -fPIC
 CFLAGS := $(ARCH) -std=gnu11 -O2 -Wall -Wextra -Werror -fvisibility=hidden \
-    -ffunction-sections -fno-stack-protector -MMD -MP \
+    -ffunction-sections -fdata-sections -fno-stack-protector -MMD -MP \
     -D__SWITCH__ -D__SWITCH2__ -I../common -I$(KAIHEN_INCLUDE) -I$(LIBOUNCE)/include
 
 all: $(OUT)/subsdk
