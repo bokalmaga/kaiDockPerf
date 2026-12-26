@@ -94,7 +94,7 @@ private:
     unsigned ticks = 0;
 
     char lineApp[80] = "App ID: None (Home)  Profile: System";
-    char lineClocks[96] = "CPU ---  GPU ---  MEM --- MHz";
+    char lineClocks[128] = "CPU ---  GPU ---  MEM --- MHz";
     char lineSensors[80] = "Temp: --  Power: --";
     char lineStatus[80] = "Status: Standby";
     char applyNote[24] = "";
