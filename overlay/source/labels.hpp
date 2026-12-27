@@ -31,6 +31,24 @@ inline uint32_t lowerTempLimit(uint32_t current) {
     return limits[0];
 }
 
+// Battery boost choices, safest first: off, then how far the battery may drain.
+inline uint8_t nextBatteryFloor(uint8_t current) {
+    static const uint8_t floors[] = { 0, 50, 40, 30, 20 };
+    const unsigned count = sizeof(floors) / sizeof(floors[0]);
+    for (unsigned i = 0; i < count; ++i) {
+        if (floors[i] == current) return floors[(i + 1) % count];
+    }
+    return 0;
+}
+
+inline void formatBatteryFloor(uint8_t floor, char* out, size_t size) {
+    if (floor) {
+        std::snprintf(out, size, "Down to %u%%", static_cast<unsigned>(floor));
+    } else {
+        std::snprintf(out, size, "Off");
+    }
+}
+
 inline void formatRate(uint32_t hz, char* out, size_t size) {
     if (hz == 0) {
         std::snprintf(out, size, "System (Auto)");
@@ -56,7 +74,7 @@ inline void formatAppLine(bool hasStatus, const DockPerfStatus& status, uint8_t 
     }
 }
 
-// "MEM 2133", or "MEM 2133\u21923200" while the saved rate is not the live one yet.
+// "RAM 2133", or "RAM 2133\u21923200" while the saved rate is not the live one yet.
 inline void formatClock(const char* name, uint32_t liveHz, uint32_t savedHz, char* out, size_t size) {
     const unsigned live = liveHz / 1000000u;
     const unsigned saved = savedHz / 1000000u;
@@ -70,13 +88,13 @@ inline void formatClock(const char* name, uint32_t liveHz, uint32_t savedHz, cha
 inline void formatClockLine(bool hasStatus, const DockPerfStatus& status, const DockPerfProfile& saved,
                             char* out, size_t size) {
     if (!hasStatus || !(status.cpu_hz || status.gpu_hz || status.mem_hz)) {
-        std::snprintf(out, size, "CPU ---  GPU ---  MEM --- MHz");
+        std::snprintf(out, size, "CPU ---  GPU ---  RAM --- MHz");
         return;
     }
     char cpu[32], gpu[32], mem[32];
     formatClock("CPU", status.cpu_hz, saved.cpu_hz, cpu, sizeof(cpu));
     formatClock("GPU", status.gpu_hz, saved.gpu_hz, gpu, sizeof(gpu));
-    formatClock("MEM", status.mem_hz, saved.mem_hz, mem, sizeof(mem));
+    formatClock("RAM", status.mem_hz, saved.mem_hz, mem, sizeof(mem));
     std::snprintf(out, size, "%s  %s  %s MHz", cpu, gpu, mem);
 }
 
@@ -92,23 +110,26 @@ inline void formatSensorLine(bool hasStatus, const DockPerfStatus& status, char*
                       static_cast<int>(status.soc_limit_mc / 1000));
     }
     std::snprintf(out, size, "Temp: %s   Power: %s", temp,
-                  (status.flags & DockPerfStatus_Plugged) ? "Charger" : "Battery");
+                  (status.flags & DockPerfStatus_Plugged) ? "Charger"
+                  : (status.flags & DockPerfStatus_Holding) ? "Battery boost" : "Battery");
 }
 
 // Why clocks are not held, from the flags every backend sends.
-inline const char* reasonFromFlags(uint32_t flags, bool dockPerfOn) {
+inline const char* reasonFromFlags(uint32_t flags, bool dockPerfOn, bool batteryBoost) {
     if (!dockPerfOn)                        return "DockPerf is off";
     if (flags & DockPerfStatus_Holding)     return "Holding custom clocks";
     if (!(flags & DockPerfStatus_Running))  return "No game running";
     if (flags & DockPerfStatus_Hot)         return "Too hot: cooling down";
-    if (!(flags & DockPerfStatus_Plugged))  return "Plug in the charger";
+    if (!(flags & DockPerfStatus_Plugged) && !batteryBoost) return "Plug in the charger";
     if (flags & DockPerfStatus_RealDocked)  return "Docked: system clocks";
     if (!(flags & DockPerfStatus_Focus))    return "Game not in focus";
     if (flags & DockPerfStatus_Failed)      return "Failed: restart the game";
+    if (!(flags & DockPerfStatus_Plugged))  return "Battery: low or starting";
     return "Waiting to start";
 }
 
-inline const char* statusText(bool offline, bool hasStatus, const DockPerfStatus& status, bool dockPerfOn) {
+inline const char* statusText(bool offline, bool hasStatus, const DockPerfStatus& status,
+                              bool dockPerfOn, bool batteryBoost) {
     if (offline)    return "Offline (INI fallback)";
     if (!hasStatus) return "Connecting to backend...";
 
@@ -125,7 +146,7 @@ inline const char* statusText(bool offline, bool hasStatus, const DockPerfStatus
     if (reason != 0 && reason < DockPerfReason_Count) return reasons[reason];
 #endif
 
-    return reasonFromFlags(status.flags, dockPerfOn);
+    return reasonFromFlags(status.flags, dockPerfOn, batteryBoost);
 }
 
 } // namespace labels

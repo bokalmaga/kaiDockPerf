@@ -1,4 +1,4 @@
-// DockPerf overlay: live clocks, temperature and power; pick Mode / CPU / GPU / MEM, then press "Apply & Save".
+// DockPerf overlay: live clocks, temperature and power; pick Mode / CPU / GPU / RAM, then press "Apply & Save".
 #define TESLA_INIT_IMPL
 #include <tesla.hpp>
 #include <cstdint>
@@ -64,7 +64,7 @@ tsl::elm::ListItem* addButton(tsl::elm::List* list, const char* title, const cha
     return item;
 }
 
-// One of the CPU / GPU / MEM rows.
+// One of the CPU / GPU / RAM rows.
 struct ClockRow {
     const char* title;
     int rate;                               // RateCpu, RateGpu or RateMem
@@ -90,11 +90,13 @@ private:
     bool dockPerfOn = true;      // the global Enabled setting
     uint32_t tempLimit = 0;      // degrees C, 0 until read; sent only by Apply & Save
     bool limitDirty = false;
+    uint8_t batteryFloor = 0;    // 0 = off; sent only by Apply & Save
+    bool batteryDirty = false;
     u64 lastTick = 0;
     unsigned ticks = 0;
 
     char lineApp[80] = "App ID: None (Home)  Profile: System";
-    char lineClocks[128] = "CPU ---  GPU ---  MEM --- MHz";
+    char lineClocks[96] = "CPU ---  GPU ---  RAM --- MHz";
     char lineSensors[80] = "Temp: --  Power: --";
     char lineStatus[80] = "Status: Standby";
     char applyNote[24] = "";
@@ -102,11 +104,12 @@ private:
     ClockRow clocks[3] = {
         { "CPU", RateCpu, &DockPerfProfile::cpu_hz, DockPerfField_Cpu },
         { "GPU", RateGpu, &DockPerfProfile::gpu_hz, DockPerfField_Gpu },
-        { "MEM", RateMem, &DockPerfProfile::mem_hz, DockPerfField_Mem },
+        { "RAM", RateMem, &DockPerfProfile::mem_hz, DockPerfField_Mem },
     };
     tsl::elm::CategoryHeader* profileHeader = nullptr;
     tsl::elm::ListItem* modeItem = nullptr;
     tsl::elm::ListItem* limitItem = nullptr;
+    tsl::elm::ListItem* batteryItem = nullptr;
     tsl::elm::ListItem* applyItem = nullptr;
     uint32_t shownLimit = UINT32_MAX;
     char shownApply[32] = "";
@@ -132,6 +135,9 @@ private:
         DockPerfGlobal global;
         if ((ticks % 4) != 0 || !client_get_global(&client, &global)) return;
         dockPerfOn = global.enabled != 0;
+        if (!batteryDirty) {
+            batteryFloor = global.battery_floor_pct;
+        }
         if (!limitDirty) {
             tempLimit = global.soc_limit_c;
         }
@@ -172,7 +178,7 @@ private:
         labels::formatClockLine(hasStatus, status, saved, lineClocks, sizeof(lineClocks));
         labels::formatSensorLine(hasStatus, status, lineSensors, sizeof(lineSensors));
         std::snprintf(lineStatus, sizeof(lineStatus), "Status: %s",
-                      labels::statusText(client.state == ClientOffline, hasStatus, status, dockPerfOn));
+                      labels::statusText(client.state == ClientOffline, hasStatus, status, dockPerfOn, batteryFloor != 0));
     }
 
     // Item values are only set when they change.
@@ -194,11 +200,15 @@ private:
         }
         if (applyItem) {
             // A result note wins, so that "Failed" shows while the change is still pending.
-            const char* text = applyNote[0] ? applyNote : (dirty || limitDirty) ? "Pending changes" : "";
+            const char* text = applyNote[0] ? applyNote : (dirty || limitDirty || batteryDirty) ? "Pending changes" : "";
             if (std::strcmp(text, shownApply) != 0) {
                 std::snprintf(shownApply, sizeof(shownApply), "%s", text);
                 applyItem->setValue(shownApply);
             }
+        }
+        if (batteryItem) {
+            labels::formatBatteryFloor(batteryFloor, buf, sizeof(buf));
+            batteryItem->setValue(buf);
         }
         if (limitItem && tempLimit != shownLimit) {
             shownLimit = tempLimit;
@@ -219,17 +229,22 @@ private:
         return true;
     }
 
-    // The temperature limit is a global setting; clocks resume 10 C under it.
-    bool sendLimit() {
+    // Temperature limit and battery boost are global settings; only what was edited is changed.
+    bool sendGlobal() {
         DockPerfGlobal global;
         if (!client_get_global(&client, &global)) return false;
-        global.soc_limit_c = tempLimit;
-        global.soc_resume_c = tempLimit - 10;
+        if (limitDirty) {
+            global.soc_limit_c = tempLimit;
+            global.soc_resume_c = tempLimit - 10;   // clocks resume 10 C under the limit
+        }
+        if (batteryDirty) {
+            global.battery_floor_pct = batteryFloor;
+        }
         return R_SUCCEEDED(client_set_global(&client, &global));
     }
 
     bool apply() {
-        if (!dirty && !limitDirty) {
+        if (!dirty && !limitDirty && !batteryDirty) {
             std::snprintf(applyNote, sizeof(applyNote), "Nothing to apply");
         } else {
             bool ok = true;
@@ -240,9 +255,10 @@ private:
                     ok = false;
                 }
             }
-            if (limitDirty) {
-                if (sendLimit()) {
+            if (limitDirty || batteryDirty) {
+                if (sendGlobal()) {
                     limitDirty = false;
+                    batteryDirty = false;
                 } else {
                     ok = false;
                 }
@@ -302,6 +318,12 @@ public:
             if (!tempLimit) return false;   // not read yet
             tempLimit = labels::lowerTempLimit(tempLimit);
             limitDirty = true;
+            return edited();
+        });
+
+        batteryItem = addButton(list, "Battery Boost", "Off", [this] {
+            batteryFloor = labels::nextBatteryFloor(batteryFloor);
+            batteryDirty = true;
             return edited();
         });
 

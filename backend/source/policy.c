@@ -49,6 +49,18 @@ void policy_report(ReportState *state, const ReportInput *input, uint8_t *op, ui
         *perf = DOCKPERF_REPORT_PASSTHROUGH;
 }
 
+bool policy_powered(bool plugged, uint8_t floor_pct, bool charge_known, uint32_t charge_pct,
+                    bool temp_known, bool *battery_ok)
+{
+    if (plugged)
+        return true;
+    if (!floor_pct || !charge_known || !temp_known || charge_pct < floor_pct)
+        *battery_ok = false;
+    else if (charge_pct >= floor_pct + 3u)
+        *battery_ok = true;
+    return *battery_ok;
+}
+
 bool policy_hold_eligible(bool enabled, const DockPerfProfile *profile, bool focus, bool plugged,
                           bool real_known, bool real_docked)
 {

@@ -90,6 +90,7 @@ static void run(LogSink *sink, Services *services)
     int last_state = -1;
     bool relog = true;
     ApmPerformanceMode rates_mode = ApmPerformanceMode_Invalid;
+    bool battery_ok = false, was_on_battery = false;
     bool have_stat = false;
     struct stat last_stat = { 0 };
     const u64 start_tick = armGetSystemTick();
@@ -225,6 +226,19 @@ static void run(LogSink *sink, Services *services)
         else
             fprintf(out, " service=apm apm_rc=0x%08" PRIx32, (uint32_t)apm_rc);
         const s32 soc_mc = read_temperature(out, services, elapsed_ms);
+        u32 charge_pct = 0;
+        bool charge_known = false;
+        if (!plugged && config.global.battery_floor_pct && services->psm.open) {
+            charge_known = R_SUCCEEDED(psmGetBatteryChargePercentage(&charge_pct));
+            if (charge_known)
+                fprintf(out, " battery=%" PRIu32, charge_pct);
+        }
+        // "powered" decides what may boost; "plugged" stays the real charger state in the status.
+        const bool powered = policy_powered(plugged, config.global.battery_floor_pct, charge_known, charge_pct,
+                                            soc_mc != INT32_MIN, &battery_ok);
+        const bool on_battery = powered && !plugged;
+        if (on_battery)
+            fputs(" battery_boost=1", out);
         static u32 idle_now[ClockCount] = { 0 };
         static u64 last_idle_clock_ms = 0;
         u32 now[ClockCount] = { idle_now[0], idle_now[1], idle_now[2] };
@@ -250,9 +264,10 @@ static void run(LogSink *sink, Services *services)
         if (pid)
             fprintf(out, " profile=%s source=%u", config_mode_name(profile.mode), source);
         const bool enabled = config.global.enabled;
-        const bool eligible = pid && policy_hold_eligible(enabled, &profile, focus, plugged, real_known, real_docked);
+        const bool eligible = pid && policy_hold_eligible(enabled, &profile, focus, powered, real_known, real_docked);
         const u32 target[ClockCount] = { profile.cpu_hz, profile.gpu_hz, profile.mem_hz };
-        bool event = false;
+        bool event = on_battery != was_on_battery;
+        was_on_battery = on_battery;
         RateTable rates[ClockCount];
         mutexLock(&shared.lock);
         memcpy(rates, shared.rates, sizeof(rates));
@@ -276,14 +291,14 @@ static void run(LogSink *sink, Services *services)
             event |= hold_run(out, &io, apm_io_switch(), rates, &hold, &input);
         }
         mutexLock(&shared.lock);
-        shared.plugged = plugged;
+        shared.plugged = powered;
         shared.real_known = real_known;
         shared.real_docked = real_docked;
         shared.hot = hold.hot;
         u8 op = DOCKPERF_REPORT_PASSTHROUGH, perf = DOCKPERF_REPORT_PASSTHROUGH;
         if (pid && shared.launch.pid == pid) {
             const ReportInput report_input = {
-                .enabled = enabled, .profile = &profile, .test = &config.test, .plugged = plugged,
+                .enabled = enabled, .profile = &profile, .test = &config.test, .plugged = powered,
                         .real_known = real_known, .real_docked = real_docked, .hot = hold.hot, .failed = hold.failed,
                         .holding = hold.holding,
             };

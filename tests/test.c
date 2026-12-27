@@ -506,11 +506,43 @@ static void test_log(void)
     unlink(path);
 }
 
+static void test_battery_boost(void)
+{
+    bool ok = false;
+    assert(policy_powered(true, 0, false, 0, false, &ok));            // charger: unchanged
+    assert(!policy_powered(false, 0, true, 100, true, &ok));          // off by default
+    assert(!policy_powered(false, 30, true, 32, true, &ok));          // needs floor + 3 to start
+    assert(policy_powered(false, 30, true, 33, true, &ok));
+    assert(policy_powered(false, 30, true, 30, true, &ok));           // runs down to the floor
+    assert(!policy_powered(false, 30, true, 29, true, &ok));
+    assert(!policy_powered(false, 30, true, 31, true, &ok));
+    assert(!policy_powered(false, 30, false, 90, true, &ok));         // unknown charge
+    assert(!policy_powered(false, 30, true, 90, false, &ok));         // unknown temperature
+
+    Config config;
+    ConfigReport report;
+    parse("[global]\nbattery_floor_pct = 30\n", &config, &report);
+    assert(!report.bad_sections && config.global.battery_floor_pct == 30);
+    assert(config_global_valid(&config.global));
+    FILE *file = tmpfile();
+    assert(file && config_write(file, &config));
+    rewind(file);
+    Config again;
+    ConfigReport again_report = { 0 };
+    config_defaults(&again);
+    config_parse(file, &again, &again_report);
+    fclose(file);
+    assert(again.global.battery_floor_pct == 30);
+    parse("[global]\nbattery_floor_pct = 5\n", &config, &report);
+    assert(report.bad_sections == 1 && config.global.battery_floor_pct == 0);
+}
+
 int main(void)
 {
     snprintf(dir, sizeof(dir), "%s/dockperf-test-XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
     assert(mkdtemp(dir));
     test_config();
+    test_battery_boost();
     test_seen();
     test_policy();
     test_apm_enter_boost();

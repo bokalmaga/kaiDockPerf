@@ -1,3 +1,24 @@
+# Changelog - `bokalmaga/kaiDockPerf`
+
+## v1.0.12-oc - Battery Boost Policy & Overlay Controls
+
+### Configurable Battery Boost Floor (`common/dockperf/protocol.h`, `backend/source/config.c`, `backend/source/policy.c`)
+* Added `battery_floor_pct` (`0` = charger-only, or `50%`, `40%`, `30%`, `20%` battery floor) to `DockPerfGlobal` and persisted it in `config.ini`.
+* Added dedicated `policy.c` / `policy.h` battery-hold eligibility checks and expanded `tests/test.c` host unit coverage.
+
+### Overlay Battery Toggle & Status Readouts (`overlay/source/labels.hpp`, `overlay/source/main.cpp`)
+* Added an interactive battery boost floor cycle item (`Off`, `Down to 50%`, `Down to 40%`, `Down to 30%`, `Down to 20%`) directly in the overlay.
+* Updated power and hold-reason lines (`Power: Battery boost`, `Plug in the charger`) and standardized `RAM` clock labeling.
+
+## v1.0.11-oc - Modular Architecture & Cleanhouse Audit
+
+### Modular Backend & Frontend Split (`backend/source/`, `ui/source/`, `overlay/source/`)
+* Split monolithic `backend/source/main.c` into single-responsibility modules (`services.c`, `clocks.c`, `sensors.c`, `ipc.c`, `mailbox.c`, `backend.h`).
+* Split `ui/source/main.c` into an MVC structure (`app.h`, `model.c`, `actions.c`, `screens.c`, `text.c`, `ui_strings.c`) and extracted overlay formatters into `overlay/source/labels.hpp`.
+
+### Link-Time Optimization & Buffer Hardening (`Makefile`, `overlay/source/main.cpp`)
+* Enabled `-ffunction-sections -fdata-sections`, `-Wl,--gc-sections`, and automatic `.d` header dependency tracking (`-MMD -MP`) across `backend`, `hook`, `overlay`, and `ui` Makefiles.
+* Consolidated duplicate UI formatting helpers, pruned dead prototypes/includes, and widened `lineClocks` to `128` bytes to eliminate `-Wformat-truncation`.
 # Changelog — `bokalmaga/kaiDockPerf`
 
 ## `v1.0.8-oc` — Backend Efficiency & Concurrency

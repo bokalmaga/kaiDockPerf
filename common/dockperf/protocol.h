@@ -84,7 +84,8 @@ typedef struct {
     uint8_t log_file;
     uint8_t reserved2[2];
     uint8_t force_gpu_lock;
-    uint8_t reserved3[3];
+    uint8_t battery_floor_pct; // 0: clocks only on the charger; else also on battery down to this charge
+    uint8_t reserved3[2];
     uint32_t gpu_lock_retry_ms, gpu_lock_max_retries;
 } DockPerfGlobal;
 
