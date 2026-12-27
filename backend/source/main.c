@@ -52,9 +52,8 @@ typedef struct {
 } Connection;
 
 typedef struct {
-    Connection firmware, pdm, psm, apm, clocks, ts, soc_sensor, ldr, ro;
+    Connection firmware, pdm, psm, apm, clocks, ts, soc_sensor, ro;
     TsSession soc_session;
-    Service ro_service;
     ClkrstSession clock_session[ClockCount];
     Connection clock[ClockCount];
 } Services;
@@ -92,6 +91,7 @@ typedef struct {
 } Shared;
 
 static Shared shared;
+static Mutex ldr_lock;
 
 //----------------------------------------------------------------------------- services
 
@@ -121,9 +121,16 @@ static Result initialize_firmware(void)
     return rc;
 }
 
-static Result initialize_ro(void)
+static Result query_process_modules(u64 pid, LoaderModuleInfo *modules, s32 max_modules, s32 *out_count)
 {
-    return kaihenOpenProcessMemoryService(&shared.services->ro_service);
+    mutexLock(&ldr_lock);
+    Result rc = ldrDmntInitialize();
+    if (R_SUCCEEDED(rc)) {
+        rc = ldrDmntGetProcessModuleInfo(pid, modules, max_modules, out_count);
+        ldrDmntExit();
+    }
+    mutexUnlock(&ldr_lock);
+    return rc;
 }
 
 static const PcvModuleId clock_modules[ClockCount] = { PcvModuleId_CpuBus, PcvModuleId_GPU, PcvModuleId_EMC };
@@ -284,12 +291,11 @@ for (size_t i = 0; i < bytes; i++)
 sprintf(out + i * 2, "%02X", id[i]);
 }
 // Main's build ID from Loader: rtld is the first module and main the second, as dmnt:cht finds it.
-static void identify(FILE *log, Services *services, Launch *launch, u64 elapsed_ms)
+static void identify(FILE *log, Launch *launch, u64 elapsed_ms)
 {
 LoaderModuleInfo modules[MAX_MODULES];
 s32 count = 0;
-Result rc = services->ldr.open ? ldrDmntGetProcessModuleInfo(launch->pid, modules, MAX_MODULES, &count)
-: services->ldr.result;
+Result rc = query_process_modules(launch->pid, modules, MAX_MODULES, &count);
 launch->ldr_rc = rc;
 fprintf(log, "t_ms=%" PRIu64 " launch pid=%" PRIu64 " program=%016" PRIX64 " ldr_rc=0x%08" PRIx32,
 (uint64_t)elapsed_ms, (uint64_t)launch->pid, (uint64_t)launch->program_id, (uint32_t)rc);
@@ -375,9 +381,7 @@ return ResultBadInput;
 // Loader's view of the game, before taking the lock: it is another IPC call.
 LoaderModuleInfo modules[MAX_MODULES];
 s32 count = 0;
-Result ldr_rc = ResultNotFound;
-if (shared.services->ldr.open)
-ldr_rc = ldrDmntGetProcessModuleInfo(request.process_id, modules, MAX_MODULES, &count);
+Result ldr_rc = query_process_modules(request.process_id, modules, MAX_MODULES, &count);
 u64 program_id = 0;
     // pm:dmnt has very few sessions and the overlay needs one too: hold it only for the query.
     if (R_SUCCEEDED(pmdmntInitialize())) {
@@ -624,21 +628,34 @@ if (link->pid != launch->pid) {
 mailbox_close(link);
 link->pid = launch->pid;
 }
-if (!launch->registered || !launch->mailbox || !services->ro.open)
+if (!launch->registered || !launch->mailbox)
 return false;
+Service ro_service;
+const Result ro_rc = kaihenOpenProcessMemoryService(&ro_service);
+if (R_FAILED(ro_rc)) {
+const bool news = !services->ro.open || ro_rc != services->ro.result;
+services->ro.result = ro_rc;
+services->ro.open = true;
+if (news)
+fprintf(line, " ro_dmnt_rc=0x%08" PRIx32, (uint32_t)ro_rc);
+return news;
+}
+services->ro.result = 0;
+services->ro.open = true;
 if (link->process == INVALID_HANDLE) {
-const Result rc = kaihenGetApplicationProcess(&services->ro_service, launch->pid, &link->process);
+const Result rc = kaihenGetApplicationProcess(&ro_service, launch->pid, &link->process);
 const bool news = rc != link->process_rc;
 link->process_rc = rc;
 if (R_FAILED(rc)) {
 link->process = INVALID_HANDLE;
 if (news)
 fprintf(line, " mailbox_process_rc=0x%08" PRIx32, (uint32_t)rc);
+serviceClose(&ro_service);
 return news;
 }
 }
 if (!poll && link->written_seq != launch->command.seq) {
-const Result rc = kaihenWriteApplicationMemory(&services->ro_service, link->process,
+const Result rc = kaihenWriteApplicationMemory(&ro_service, link->process,
 launch->mailbox + DOCKPERF_MAILBOX_COMMAND_OFFSET,
 &launch->command, sizeof(launch->command));
 if (rc != link->write_rc || R_SUCCEEDED(rc)) {
@@ -651,8 +668,9 @@ if (R_SUCCEEDED(rc))
 link->written_seq = launch->command.seq;
 }
 DockPerfMailbox box;
-const Result rc = kaihenReadApplicationMemory(&services->ro_service, link->process, launch->mailbox, &box,
+const Result rc = kaihenReadApplicationMemory(&ro_service, link->process, launch->mailbox, &box,
 sizeof(box));
+serviceClose(&ro_service);
 if (rc != link->read_rc) {
 fprintf(line, " mailbox_read_rc=0x%08" PRIx32, (uint32_t)rc);
 event = true;
@@ -810,8 +828,6 @@ connect_service(&services->pdm, pdmqryInitialize, "pdm_qry", log, elapsed_ms);
 connect_service(&services->psm, psmInitialize, "psm", log, elapsed_ms);
 connect_service(&services->apm, apmInitialize, "apm", log, elapsed_ms);
 connect_service(&services->clocks, clkrstInitialize, "clkrst", log, elapsed_ms);
-connect_service(&services->ldr, ldrDmntInitialize, "ldr_dmnt", log, elapsed_ms);
-connect_service(&services->ro, initialize_ro, "ro_dmnt", log, elapsed_ms);
 connect_clocks(services);
 mutexLock(&shared.lock);
 for (int i = 0; i < ClockCount; i++) {
@@ -846,7 +862,7 @@ shared.launch.program_id = program_id;
 Launch snapshot = shared.launch;
 mutexUnlock(&shared.lock);
 if (pid) {
-identify(log, services, &snapshot, elapsed_ms);
+identify(log, &snapshot, elapsed_ms);
 mutexLock(&shared.lock);
 if (shared.launch.pid == pid) {
 shared.launch.ldr_rc = snapshot.ldr_rc;
@@ -1032,9 +1048,16 @@ return EXIT_FAILURE;
 static Services services;
 static LogSink sink;
 mutexInit(&shared.lock);
+mutexInit(&ldr_lock);
 shared.services = &services;
 shared.sink = &sink;
 config_defaults(&shared.config);
+static PluginService service;
+const Result service_rc = pluginServiceStart(&service, control, handle_command, NULL);
+svcSignalEvent(ready);
+// Let kaiHEN finish startup and LayeredFS before opening FS/SD and polling system services.
+// Do not query HEN via ldr:ro here: RO waits for HEN while HEN may be waiting for RO.
+svcSleepThread(2000000000LL);
 rc = fsInitialize();
 if (R_SUCCEEDED(rc))
 rc = fsdevMountSdmc();
@@ -1047,14 +1070,13 @@ if (created)
 fclose(created);
 }
 FILE *stage = fmemopen(stage_buffer, sizeof(stage_buffer), "w");
+mutexLock(&shared.lock);
 sink = (LogSink){ .path = LOG_PATH, .stage = stage, .buffer = stage_buffer, .buffer_size = sizeof(stage_buffer) };
+mutexUnlock(&shared.lock);
 if (stage && R_SUCCEEDED(rc) && access(CONFIG_PATH, F_OK) != 0 && access(CONFIG_PATH ".tmp", F_OK) != 0) {
 if (!config_save(CONFIG_PATH, &shared.config))
 fputs("warning=config_create_failed\n", stage);
 }
-static PluginService service;
-const Result service_rc = pluginServiceStart(&service, control, handle_command, NULL);
-svcSignalEvent(ready);
 if (!stage || R_FAILED(rc)) {
 // Without SD or memory there is nothing to log to; keep serving without clocks.
 for (;;)
