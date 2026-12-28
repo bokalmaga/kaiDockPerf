@@ -17,6 +17,58 @@ static const char *focus_hint(int event_type)
     }
 }
 
+u64 read_pdm_application(const Services *services, bool *out_in_focus)
+{
+    static PdmPlayEvent events[FocusWindow];
+    s32 total = 0, first = 0, last = 0, count = 0;
+    if (!services->pdm.open) {
+        if (out_in_focus)
+            *out_in_focus = false;
+        return 0;
+    }
+    Result rc = pdmqryGetAvailablePlayEventRange(&total, &first, &last);
+    if (R_SUCCEEDED(rc) && total > 0 && first >= 0 && last >= first) {
+        s32 from = last - (FocusWindow - 1);
+        if (from < first)
+            from = first;
+        rc = pdmqryQueryPlayEvent(from, events, FocusWindow, &count);
+        if (R_FAILED(rc) || count < 0 || count > FocusWindow)
+            count = 0;
+    }
+    if (R_FAILED(rc)) {
+        if (out_in_focus)
+            *out_in_focus = false;
+        return 0;
+    }
+    u64 active_program = 0;
+    bool focus = false;
+    for (s32 i = 0; i < count; i++) {
+        const PdmPlayEvent *event = &events[i];
+        if (event->play_event_type != PdmPlayEventType_Applet)
+            continue;
+        const u32 *id = event->event_data.applet.program_id;
+        const u64 program = ((u64)id[0] << 32) | id[1];
+        const u8 applet = event->event_data.applet.applet_id;
+        const u8 kind = event->event_data.applet.event_type;
+        if (applet == AppletId_application && program) {
+            if (kind == PdmAppletEventType_Exit || kind == PdmAppletEventType_Exit5 || kind == PdmAppletEventType_Exit6) {
+                if (active_program == program) {
+                    active_program = 0;
+                    focus = false;
+                }
+            } else {
+                active_program = program;
+                focus = kind == PdmAppletEventType_InFocus;
+            }
+        } else if (applet == AppletId_OverlayApplet && kind == PdmAppletEventType_InFocus) {
+            focus = false;
+        }
+    }
+    if (out_in_focus)
+        *out_in_focus = focus;
+    return active_program;
+}
+
 // The application's last focus event says whether it is in front. Another application or applet
 // coming into focus after it (HOME Menu, an applet) means it is not.
 bool read_focus(FILE *log, const Services *services, u64 program_id)
