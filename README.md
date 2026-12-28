@@ -298,6 +298,10 @@ section with `attach = 1`.
   kaiHEN staging files it writes, to name the games it runs; its `console_titles.c` showed that
   `nsListApplicationTitle2` names Switch 2 titles. No code is taken from it.
 
+- [kaiDockPerf](https://github.com/skyerday/kaiDockPerf) (GPL-2.0): the original DockPerf backend, hook, and homebrew UI that this fork is based on.
+- [libultrahand](https://github.com/ppkantorski/libultrahand): the overlay framework used by the Tesla/Ultrahand menu interface.
+- [nx-ovlloader](https://github.com/WerWolv/nx-ovlloader): the overlay loader host environment.
+
 ## License
 
 GPL-2.0, as kaiHEN, whose plugin library the backend links. See [LICENSE](LICENSE).
