@@ -98,7 +98,7 @@ publish the zip as a release.
 Needs the kaiHEN setup in [Requirements](#requirements).
 
 1. Copy the contents of the release zip's `sd/` folder to the root of the SD card. That puts
-   `dockperf.nso` in `sdmc:/kaihen/plugins/` and `dockperf-ui.nro` in `sdmc:/switch/`.
+   `dockperf.nso` in `sdmc:/kaihen/plugins/` `dockperf.ovl` in `sdmc:/switch/.overlays/`, and `dockperf-ui.nro` in `sdmc:/switch/`.
 2. Reboot and run Kaihen, for the backend to start.
 3. Set DockPerf up with the frontend, as the next section says.
 
@@ -132,6 +132,10 @@ Also shown at the bottom of each page.
 | B | Back. In a settings page, changes not saved are dropped. |
 | X | On Log, read the log again. |
 | + | Exit, from any page. |
+
+### Overlay (`dockperf.ovl`)
+
+Open Ultrahand / `ovlmenu` (`ZL + ZR + D-Pad Down`) in-game and select **DockPerf** to view live SoC/PCB temperatures, active clocks, and power/hold status (`Power: Battery boost`, `Plug in the charger`, or `Docked`), adjust CPU/GPU/RAM clocks and thermal limits, or cycle **Battery Boost** (`Off`, `Down to 50%`, `40%`, `30%`, `20%`). Press `B` to close the overlay and return straight to your game.
 
 ### Pages
 
@@ -185,6 +189,7 @@ diag = 0             ; 1: a log line every sample instead of on events and a hea
 interval_ms = 1000
 soc_limit_c = 75     ; above this the clocks go back and the game is told handheld
 soc_resume_c = 65
+battery_floor_pct = 0 ; 0: charger only; 20..50: allow battery boost down to this battery %
 
 [default]            ; every game
 mode = system        ; system: DockPerf changes nothing; docked; handheld
@@ -244,6 +249,9 @@ If a game does not start or crashes at start with the module in place, add `[tes
 fails, restore kaiHEN's module. If the game that starts Kaihen crashes when Kaihen starts,
 `kaihen.ini` lets it load the module: check `[modules] attach = 0` and that the game has no
 section with `attach = 1`.
+
+* **Using `nx-monitor` / `nx2-monitor.ovl`:** Avoid launching `nx-monitor` before `dockperf` engages clocks for your game—if `nx-monitor` opens first, it can claim exclusive system service sessions and prevent `dockperf` from applying boosted clocks. Launch your game and let `dockperf` apply clocks first, or disable `nx-monitor` if clocks stay at stock.
+* **Switch 1 backward-compatible games (`0100...`):** `dockperf` automatically detects Switch 1 titles running under Switch 2 compatibility mode via play-event fallback (`pdm:qry`) so your **Default** and per-Build-ID profiles apply without needing a Switch 2 `0400...` hook attachment.
 
 ## Log
 
