@@ -537,12 +537,34 @@ static void test_battery_boost(void)
     assert(report.bad_sections == 1 && config.global.battery_floor_pct == 0);
 }
 
+static void test_focus(void)
+{
+    FocusTrack t = { 0 };
+    assert(!t.away);                                    // no events yet: the game is in front
+    policy_focus_event(&t, true, false, 0);             // launch
+    policy_focus_event(&t, false, false, 2);            // a late HOME Menu entry from before it
+    assert(!t.away);
+    policy_focus_event(&t, true, false, 2);             // in focus
+    policy_focus_event(&t, false, true, 2);             // an overlay does not take focus
+    assert(!t.away);
+    policy_focus_event(&t, true, false, 3);             // HOME pressed
+    assert(t.away);
+    policy_focus_event(&t, true, false, 2);             // back
+    assert(!t.away);
+    policy_focus_event(&t, false, false, 2);            // another applet in front
+    assert(t.away);
+    FocusTrack left = { 0 };
+    policy_focus_event(&left, true, false, 4);
+    assert(left.away);
+}
+
 int main(void)
 {
     snprintf(dir, sizeof(dir), "%s/dockperf-test-XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
     assert(mkdtemp(dir));
     test_config();
     test_battery_boost();
+    test_focus();
     test_seen();
     test_policy();
     test_apm_enter_boost();

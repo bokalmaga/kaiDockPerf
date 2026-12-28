@@ -69,17 +69,17 @@ u64 read_pdm_application(const Services *services, bool *out_in_focus)
     return active_program;
 }
 
-// The application's last focus event says whether it is in front. Another application or applet
-// coming into focus after it (HOME Menu, an applet) means it is not.
-bool read_focus(FILE *log, const Services *services, u64 program_id)
+// Whether the game is in front, from the play events after index `since` (see policy_focus_event).
+bool read_focus(FILE *log, const Services *services, u64 program_id, s32 since)
 {
     static PdmPlayEvent events[FocusWindow];
     s32 total = 0, first = 0, last = 0, count = 0;
+    s32 from = 0; // index of events[0]
     Result rc = services->pdm.result;
     if (services->pdm.open)
         rc = pdmqryGetAvailablePlayEventRange(&total, &first, &last);
     if (R_SUCCEEDED(rc) && total > 0 && first >= 0 && last >= first) {
-        s32 from = last - (FocusWindow - 1);
+        from = last - (FocusWindow - 1);
         if (from < first)
             from = first;
         rc = pdmqryQueryPlayEvent(from, events, FocusWindow, &count);
@@ -89,7 +89,7 @@ bool read_focus(FILE *log, const Services *services, u64 program_id)
     if (R_FAILED(rc))
         fprintf(log, " pdm_rc=0x%08" PRIx32, (uint32_t)rc);
     int applet_event = -1;
-    bool focus = false;
+    FocusTrack track = { 0 };
     for (s32 i = 0; i < count; i++) {
         const PdmPlayEvent *event = &events[i];
         if (event->play_event_type != PdmPlayEventType_Applet)
@@ -98,15 +98,26 @@ bool read_focus(FILE *log, const Services *services, u64 program_id)
         const u64 program = ((u64)id[0] << 32) | id[1];
         const u8 applet = event->event_data.applet.applet_id;
         const u8 kind = event->event_data.applet.event_type;
-        if (program_id && program == program_id && applet == AppletId_application) {
+        const bool is_game = program_id && program == program_id && applet == AppletId_application;
+        if (is_game)
             applet_event = kind;
-            focus = kind == PdmAppletEventType_InFocus;
-        } else if (applet != AppletId_OverlayApplet && kind == PdmAppletEventType_InFocus) {
-            focus = false;
-        }
+        if (from + i > since)
+            policy_focus_event(&track, is_game, applet == AppletId_OverlayApplet, kind);
     }
     fprintf(log, " focus=%s", program_id ? focus_hint(applet_event) : "none");
+    // Without a readable record, do not guess.
+    const bool focus = program_id && R_SUCCEEDED(rc) && !track.away;
+    fprintf(log, " in_front=%d", focus);
     return focus;
+}
+
+// The newest play event's index, -1 when unknown. Taken when a game is first seen.
+s32 read_event_mark(const Services *services)
+{
+    s32 total = 0, first = 0, last = 0;
+    if (!services->pdm.open || R_FAILED(pdmqryGetAvailablePlayEventRange(&total, &first, &last)) || total <= 0)
+        return -1;
+    return last;
 }
 
 bool read_power(FILE *log, const Connection *psm)

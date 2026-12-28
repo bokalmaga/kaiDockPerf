@@ -61,6 +61,20 @@ bool policy_powered(bool plugged, uint8_t floor_pct, bool charge_known, uint32_t
     return *battery_ok;
 }
 
+void policy_focus_event(FocusTrack *track, bool is_game, bool is_overlay, uint8_t kind)
+{
+    if (is_game) {
+        if (kind == 2) {
+            track->away = false;
+            track->entered = true;
+        } else if (kind != 0) {
+            track->away = true;
+        }
+    } else if (!is_overlay && kind == 2 && track->entered) {
+        track->away = true;
+    }
+}
+
 bool policy_hold_eligible(bool enabled, const DockPerfProfile *profile, bool focus, bool plugged,
                           bool real_known, bool real_docked)
 {

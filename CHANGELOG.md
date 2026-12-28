@@ -1,5 +1,12 @@
 # Changelog - `bokalmaga/kaiDockPerf`
 
+## v1.0.14-oc - Launch Focus Tracking & Play-Event Epoch Fix
+
+### Launch-Scoped Focus Tracking (`backend/source/policy.c`, `backend/source/policy.h`, `backend/source/sensors.c`, `backend/source/main.c`)
+* Snapshots the `pdm:qry` play-event index (`focus_since`) whenever a new game PID launches so stale HOME Menu or prior-title events never mark a newly launched game out of focus.
+* Introduces `FocusTrack` and `policy_focus_event()` to treat a newly launched game as in-focus even when `pdm:qry` lags behind `pm:dmnt`, only clearing focus on an explicit game leave event or an overlay focus event occurring after the game's own `InFocus` event.
+* Added host-side unit tests in `tests/test.c` covering delayed `InFocus` events, HOME Menu pre-launch events, and overlay focus transitions.
+
 ## v1.0.13-oc - Transient Service Sessions & Launch Detection Hardening
 
 ### Transient `ro:dmnt`, `ldr:dmnt` & `pm:dmnt` Sessions (`backend/source/mailbox.c`, `backend/source/ipc.c`)

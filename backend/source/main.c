@@ -88,6 +88,7 @@ static void run(LogSink *sink, Services *services)
     u64 last_line_ms = 0, elapsed_ms = 0, previous_ms = 0;
     u64 last_pid = 0;
     unsigned identify_tries = 0; // failed build ID lookups for this game
+    s32 focus_since = -1;        // play events up to here predate this game
     int last_state = -1;
     bool relog = true;
     ApmPerformanceMode rates_mode = ApmPerformanceMode_Invalid;
@@ -193,6 +194,7 @@ static void run(LogSink *sink, Services *services)
         }
         if (pid != last_pid) {
             identify_tries = 0;
+            focus_since = read_event_mark(services);
             if (last_pid)
                 fprintf(log, "t_ms=%" PRIu64 " exit pid=%" PRIu64 "\n", (uint64_t)elapsed_ms, (uint64_t)last_pid);
             mutexLock(&shared.lock);
@@ -227,7 +229,7 @@ static void run(LogSink *sink, Services *services)
             fprintf(out, " pid=%" PRIu64, (uint64_t)pid);
         else if (R_FAILED(pid_rc) && pid_rc != NO_APPLICATION_RESULT)
             fprintf(out, " service=pm_dmnt pid_rc=0x%08" PRIx32, (uint32_t)pid_rc);
-        const bool focus = (pid || program_id) && read_focus(out, services, program_id);
+        const bool focus = (pid || program_id) && read_focus(out, services, program_id, focus_since);
         const bool plugged = read_power(out, &services->psm);
         ApmPerformanceMode apm_mode = ApmPerformanceMode_Invalid;
         const Result apm_rc = services->apm.open ? apmGetPerformanceMode(&apm_mode) : services->apm.result;
