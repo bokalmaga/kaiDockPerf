@@ -7,6 +7,25 @@ the game it is docked. Unplug, and the game is told handheld again and the clock
 **Unofficial.** Not part of kaiHEN or made by its authors, and not affiliated with or endorsed by
 the console's maker or any game's publisher.
 
+## Fork Modifications (`-oc`)
+
+This fork builds on [skyerday/kaiDockPerf](https://github.com/skyerday/kaiDockPerf) with live in-game tuning, battery boost support, and expanded clock controls:
+
+- **Live In-Game Ultrahand Overlay (`dockperf.ovl`):** Built with [libultrahand](https://github.com/ppkantorski/libultrahand) (`ZL + ZR + D-Pad Down`) to adjust clocks, thermal limits, and profiles on the fly without exiting your game.
+- **Battery Boost (50%–20% Floor):** Run boosted docked clocks on battery power down to a configurable battery safety floor (`OFF`, or `50%` down to `20%`), or keep boost charger-only.
+- **Live CPU, GPU & RAM Clock Stepping + Telemetry:** Step frequencies up or down in real time while monitoring live SoC/PCB temperatures, active clocks, and boost status (`Power`, `Battery boost`, `Plug in the charger`, or `Docked`).
+- **Thermal Safety Limits:** Configure your SoC temperature cutoff (`soc_limit_c`) and resume threshold (`soc_resume_c`) directly from the overlay or app.
+- **Smarter Background & Home Menu Detection:** Hooked games report live focus state via `nn::oe::GetCurrentFocusState()` through the mailbox, immediately dropping clocks back to stock when pressing Home or suspending a game.
+- **Expanded Clock Tables & Beginner Setup:** Widens `lineClocks` to 128 bytes and includes step-by-step prerequisites and overlay setup instructions.
+
+### Quick In-Game Tuning (`dockperf.ovl`)
+
+1. Press **`ZL + ZR + D-Pad Down`** in-game to open Ultrahand and select **dockPerf**.
+2. Adjust **Battery Boost**, **CPU/GPU/RAM clocks**, and **Thermal Limits** live.
+3. Select **Apply** and press **`B`** to close the overlay—changes save automatically and apply immediately.
+
+> **Compatibility Tip (`nx-monitor` / `nx2-monitor.ovl`):** Let `dockperf` boost your game first before opening `nx-monitor`, as launching `nx-monitor` first can claim exclusive system service sessions and keep clocks at stock.
+
 ## Disclaimer
 
 **Read this before installing. You use kaiDockPerf entirely at your own risk.**
