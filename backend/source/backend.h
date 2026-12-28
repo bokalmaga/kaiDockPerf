@@ -37,9 +37,9 @@ typedef struct {
 } Connection;
 
 typedef struct {
-    Connection firmware, pdm, psm, apm, clocks, ts, soc_sensor, ldr, ro;
+    Connection firmware, pdm, psm, apm, clocks, ts, soc_sensor;
     TsSession soc_session;
-    Service ro_service;
+    Result ro_rc; // the last ro:dmnt open, so that a failure is logged once
     ClkrstSession clock_session[ClockCount];
     Connection clock[ClockCount];
 } Services;
@@ -96,16 +96,16 @@ extern const Result ResultIo;
 void connect_service(Connection *connection, Result (*initialize)(void), const char *name, FILE *log,
                             u64 elapsed_ms);
 Result initialize_firmware(void);
-Result initialize_ro(void);
 void connect_clocks(Services *services);
 uint32_t clock_get(void *context, int clock, uint32_t *hz);
 uint32_t clock_set(void *context, int clock, uint32_t hz);
 void log_rates(FILE *log, Services *services, int clock, RateTable *last, u64 elapsed_ms);
 bool read_focus(FILE *log, const Services *services, u64 program_id);
+u64 read_pdm_application(const Services *services, bool *out_in_focus);
 bool read_power(FILE *log, const Connection *psm);
 s32 read_temperature(FILE *log, Services *services, u64 elapsed_ms);
 void format_id(char *out, const u8 *id, size_t bytes);
-void identify(FILE *log, Services *services, Launch *launch, u64 elapsed_ms);
+void identify(FILE *log, Launch *launch, u64 elapsed_ms);
 const u8 *launch_build_id(const Launch *launch, const TestConfig *test);
 bool set_command(Launch *launch, u8 op, u8 perf, u8 notify);
 void begin_launch(Launch *launch, u64 pid);

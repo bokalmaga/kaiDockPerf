@@ -1,5 +1,15 @@
 # Changelog - `bokalmaga/kaiDockPerf`
 
+## v1.0.13-oc - Transient Service Sessions & Launch Detection Hardening
+
+### Transient `ro:dmnt`, `ldr:dmnt` & `pm:dmnt` Sessions (`backend/source/mailbox.c`, `backend/source/ipc.c`)
+* Opens `ro:dmnt` transiently inside `mailbox_sync()` via `mailbox_exchange()` so `serviceClose(&ro)` always runs on every exit path, avoiding exhausting `ro:dmnt`'s limited session slots alongside other KaiHEN plugins.
+* Opens `ldr:dmnt` and `pm:dmnt` transiently inside mutex-serialized `query_modules()` and `handle_register()` so the overlay and backend never contend for scarce debug service sessions.
+
+### Launch Detection & Build ID Retry Guard (`backend/source/main.c`)
+* Preserves active `program_id` when `pmdmntGetApplicationProcessId()` returns a transient busy error other than `NO_APPLICATION_RESULT`, preventing mid-game clock drops.
+* Caps failed Build ID lookups at 5 retries per launch (`identify_tries < 5`) instead of polling `ldr:dmnt` indefinitely on titles without a readable Build ID.
+
 ## v1.0.12-oc - Battery Boost Policy & Overlay Controls
 
 ### Configurable Battery Boost Floor (`common/dockperf/protocol.h`, `backend/source/config.c`, `backend/source/policy.c`)

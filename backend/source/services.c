@@ -32,8 +32,3 @@ Result initialize_firmware(void)
     }
     return rc;
 }
-
-Result initialize_ro(void)
-{
-    return kaihenOpenProcessMemoryService(&shared.services->ro_service);
-}

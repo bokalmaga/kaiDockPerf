@@ -87,6 +87,7 @@ static void run(LogSink *sink, Services *services)
     const ClockIo io = { .get = clock_get, .set = clock_set, .context = services };
     u64 last_line_ms = 0, elapsed_ms = 0, previous_ms = 0;
     u64 last_pid = 0;
+    unsigned identify_tries = 0; // failed build ID lookups for this game
     int last_state = -1;
     bool relog = true;
     ApmPerformanceMode rates_mode = ApmPerformanceMode_Invalid;
@@ -147,8 +148,6 @@ static void run(LogSink *sink, Services *services)
         connect_service(&services->psm, psmInitialize, "psm", log, elapsed_ms);
         connect_service(&services->apm, apmInitialize, "apm", log, elapsed_ms);
         connect_service(&services->clocks, clkrstInitialize, "clkrst", log, elapsed_ms);
-        connect_service(&services->ldr, ldrDmntInitialize, "ldr_dmnt", log, elapsed_ms);
-        connect_service(&services->ro, initialize_ro, "ro_dmnt", log, elapsed_ms);
         connect_clocks(services);
         // The application, and a new launch.
         u64 pid = 0, program_id = 0;
@@ -158,8 +157,17 @@ static void run(LogSink *sink, Services *services)
             if (R_FAILED(pid_rc))
                 pid = 0;
             if (pid && R_FAILED(pmdmntGetProgramId(&program_id, pid)))
-                program_id = 0;
-            pmdmntExit();
+            program_id = 0;
+        if (!pid) {
+            bool pdm_focus = false;
+            const u64 pdm_program = read_pdm_application(services, &pdm_focus);
+            if (pdm_program) {
+                program_id = pdm_program;
+                if (R_FAILED(pmdmntGetProcessId(&pid, program_id)))
+                    pid = 0;
+            }
+        }
+    pmdmntExit();
         }
         // A busy service is not a closed game: keep the last one until a query answers.
         if (R_FAILED(pid_rc) && pid_rc != NO_APPLICATION_RESULT && last_pid) {
@@ -168,7 +176,23 @@ static void run(LogSink *sink, Services *services)
             program_id = shared.launch.program_id;
             mutexUnlock(&shared.lock);
         }
+        if (pid && pid == last_pid && identify_tries && identify_tries < 5) {
+            mutexLock(&shared.lock);
+            Launch again = shared.launch;
+            mutexUnlock(&shared.lock);
+            if (again.pid == pid && !again.identified) {
+                identify(log, &again, elapsed_ms);
+                mutexLock(&shared.lock);
+                if (shared.launch.pid == pid && again.identified && !shared.launch.identified) {
+                    memcpy(shared.launch.build_id, again.build_id, DOCKPERF_BUILD_ID_SIZE);
+                    shared.launch.identified = true;
+                }
+                mutexUnlock(&shared.lock);
+                identify_tries = again.identified ? 0 : identify_tries + 1;
+            }
+        }
         if (pid != last_pid) {
+            identify_tries = 0;
             if (last_pid)
                 fprintf(log, "t_ms=%" PRIu64 " exit pid=%" PRIu64 "\n", (uint64_t)elapsed_ms, (uint64_t)last_pid);
             mutexLock(&shared.lock);
@@ -177,7 +201,8 @@ static void run(LogSink *sink, Services *services)
             Launch snapshot = shared.launch;
             mutexUnlock(&shared.lock);
             if (pid) {
-                identify(log, services, &snapshot, elapsed_ms);
+                identify(log, &snapshot, elapsed_ms);
+                identify_tries = snapshot.identified ? 0 : 1;
                 mutexLock(&shared.lock);
                 if (shared.launch.pid == pid) {
                     shared.launch.ldr_rc = snapshot.ldr_rc;
@@ -202,7 +227,7 @@ static void run(LogSink *sink, Services *services)
             fprintf(out, " pid=%" PRIu64, (uint64_t)pid);
         else if (R_FAILED(pid_rc) && pid_rc != NO_APPLICATION_RESULT)
             fprintf(out, " service=pm_dmnt pid_rc=0x%08" PRIx32, (uint32_t)pid_rc);
-        const bool focus = pid && read_focus(out, services, program_id);
+        const bool focus = (pid || program_id) && read_focus(out, services, program_id);
         const bool plugged = read_power(out, &services->psm);
         ApmPerformanceMode apm_mode = ApmPerformanceMode_Invalid;
         const Result apm_rc = services->apm.open ? apmGetPerformanceMode(&apm_mode) : services->apm.result;
@@ -393,6 +418,12 @@ int main(void)
     mutexInit(&shared.lock);
     shared.services = &services;
     config_defaults(&shared.config);
+    // Serve and report ready first: SD and system service calls during kaiHEN's start can hang
+    // the boot (HEN is busy with RO while it sets up LayeredFS).
+    static PluginService service;
+    const Result service_rc = pluginServiceStart(&service, control, handle_command, NULL);
+    svcSignalEvent(ready);
+    svcSleepThread(UINT64_C(2000000000));
     rc = fsInitialize();
     if (R_SUCCEEDED(rc))
         rc = fsdevMountSdmc();
@@ -410,9 +441,6 @@ int main(void)
         if (!config_save(CONFIG_PATH, &shared.config))
             fputs("warning=config_create_failed\n", stage);
     }
-    static PluginService service;
-    const Result service_rc = pluginServiceStart(&service, control, handle_command, NULL);
-    svcSignalEvent(ready);
     if (!stage || R_FAILED(rc)) {
         // Without SD or memory there is nothing to log to; keep serving without clocks.
         for (;;)

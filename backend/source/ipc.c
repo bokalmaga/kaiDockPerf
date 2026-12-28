@@ -6,13 +6,24 @@ void format_id(char *out, const u8 *id, size_t bytes)
     for (size_t i = 0; i < bytes; i++)
         sprintf(out + i * 2, "%02X", id[i]);
 }
+// Loader's debug service has very few sessions: hold it only for the query. libnx counts
+// references, so both threads may call this.
+static Result query_modules(u64 pid, LoaderModuleInfo *modules, s32 *count)
+{
+    Result rc = ldrDmntInitialize();
+    if (R_SUCCEEDED(rc)) {
+        rc = ldrDmntGetProcessModuleInfo(pid, modules, MAX_MODULES, count);
+        ldrDmntExit();
+    }
+    return rc;
+}
+
 // Main's build ID from Loader: rtld is the first module and main the second, as dmnt:cht finds it.
-void identify(FILE *log, Services *services, Launch *launch, u64 elapsed_ms)
+void identify(FILE *log, Launch *launch, u64 elapsed_ms)
 {
     LoaderModuleInfo modules[MAX_MODULES];
     s32 count = 0;
-    Result rc = services->ldr.open ? ldrDmntGetProcessModuleInfo(launch->pid, modules, MAX_MODULES, &count)
-            : services->ldr.result;
+    Result rc = query_modules(launch->pid, modules, &count);
     launch->ldr_rc = rc;
     fprintf(log, "t_ms=%" PRIu64 " launch pid=%" PRIu64 " program=%016" PRIX64 " ldr_rc=0x%08" PRIx32,
             (uint64_t)elapsed_ms, (uint64_t)launch->pid, (uint64_t)launch->program_id, (uint32_t)rc);
@@ -98,9 +109,7 @@ static Result handle_register(const void *input, size_t input_size, void *output
     // Loader's view of the game, before taking the lock: it is another IPC call.
     LoaderModuleInfo modules[MAX_MODULES];
     s32 count = 0;
-    Result ldr_rc = ResultNotFound;
-    if (shared.services->ldr.open)
-        ldr_rc = ldrDmntGetProcessModuleInfo(request.process_id, modules, MAX_MODULES, &count);
+    const Result ldr_rc = query_modules(request.process_id, modules, &count);
     u64 program_id = 0;
     // pm:dmnt has very few sessions and the overlay needs one too: hold it only for the query.
     if (R_SUCCEEDED(pmdmntInitialize())) {

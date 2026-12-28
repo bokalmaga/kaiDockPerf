@@ -7,19 +7,12 @@ void mailbox_close(MailboxLink *link)
         svcCloseHandle(link->process);
     *link = (MailboxLink){ .process = INVALID_HANDLE };
 }
-// Writes the command when it changed and reads the telemetry. Returns true when something belongs
-// in the log, which it writes to line.
-bool mailbox_sync(FILE *line, Services *services, MailboxLink *link, const Launch *launch, bool poll)
+// Writes the command when it changed and reads the telemetry over an open service.
+static bool mailbox_exchange(FILE *line, Service *ro, MailboxLink *link, const Launch *launch, bool poll)
 {
     bool event = false;
-    if (link->pid != launch->pid) {
-        mailbox_close(link);
-        link->pid = launch->pid;
-    }
-    if (!launch->registered || !launch->mailbox || !services->ro.open)
-        return false;
     if (link->process == INVALID_HANDLE) {
-        const Result rc = kaihenGetApplicationProcess(&services->ro_service, launch->pid, &link->process);
+        const Result rc = kaihenGetApplicationProcess(ro, launch->pid, &link->process);
         const bool news = rc != link->process_rc;
         link->process_rc = rc;
         if (R_FAILED(rc)) {
@@ -30,7 +23,7 @@ bool mailbox_sync(FILE *line, Services *services, MailboxLink *link, const Launc
         }
     }
     if (!poll && link->written_seq != launch->command.seq) {
-        const Result rc = kaihenWriteApplicationMemory(&services->ro_service, link->process,
+        const Result rc = kaihenWriteApplicationMemory(ro, link->process,
                 launch->mailbox + DOCKPERF_MAILBOX_COMMAND_OFFSET,
                 &launch->command, sizeof(launch->command));
         if (rc != link->write_rc || R_SUCCEEDED(rc)) {
@@ -43,7 +36,7 @@ bool mailbox_sync(FILE *line, Services *services, MailboxLink *link, const Launc
             link->written_seq = launch->command.seq;
     }
     DockPerfMailbox box;
-    const Result rc = kaihenReadApplicationMemory(&services->ro_service, link->process, launch->mailbox, &box,
+    const Result rc = kaihenReadApplicationMemory(ro, link->process, launch->mailbox, &box,
             sizeof(box));
     if (rc != link->read_rc) {
         fprintf(line, " mailbox_read_rc=0x%08" PRIx32, (uint32_t)rc);
@@ -70,5 +63,29 @@ bool mailbox_sync(FILE *line, Services *services, MailboxLink *link, const Launc
     }
     link->last = box;
     link->last_valid = true;
+    return event;
+}
+
+// ro:dmnt has few sessions and HEN and other plugins need them, so it is held only for the
+// exchange. Returns true when something belongs in the log, which it writes to line.
+bool mailbox_sync(FILE *line, Services *services, MailboxLink *link, const Launch *launch, bool poll)
+{
+    if (link->pid != launch->pid) {
+        mailbox_close(link);
+        link->pid = launch->pid;
+    }
+    if (!launch->registered || !launch->mailbox)
+        return false;
+    Service ro;
+    const Result rc = kaihenOpenProcessMemoryService(&ro);
+    const bool news = rc != services->ro_rc;
+    services->ro_rc = rc;
+    if (R_FAILED(rc)) {
+        if (news)
+            fprintf(line, " ro_dmnt_rc=0x%08" PRIx32, (uint32_t)rc);
+        return news;
+    }
+    const bool event = mailbox_exchange(line, &ro, link, launch, poll);
+    serviceClose(&ro);
     return event;
 }
