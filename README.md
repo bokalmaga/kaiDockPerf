@@ -93,6 +93,16 @@ sh tests/run.sh    # host checks (needs a host C compiler): backend logic, front
 Actions (`.github/workflows/release.yml`) build the devkit image at commit `707bcc9`, run it and
 publish the zip as a release.
 
+## What You Need Before Installing (Prerequisites)
+
+`kaiDockPerf` includes the background plugin, in-game overlay menu, and Homebrew configuration app—**it does NOT bundle kaiHEN or Ultrahand Overlay**. Make sure you already have these on your microSD card first:
+
+1. **kaiHEN (`20261201.1` or newer):** Required to run background plugins on Switch 2.
+2. **Ultrahand Overlay + `nx-ovlloader` (Optional, strongly recommended for live in-game tuning):**
+   * `dockperf.ovl` is an overlay plugin that runs *inside* Ultrahand (`ovlmenu`). If you do not have Ultrahand installed yet, pressing the overlay button combo will not open anything.
+   * **How to get Ultrahand:** Download **Ultrahand Overlay** (`ovlmenu.ovl`) and **`nx-ovlloader`** from their official GitHub releases, copy them to your microSD card (`sdmc:/switch/.overlays/ovlmenu.ovl` and your kaiHEN/loader setup), and reboot once so the **`ZL + ZR + D-Pad Down`** overlay menu works.
+   * *(If you prefer not to install Ultrahand, you can still configure everything through the standalone **`dockperf-ui.nro`** Homebrew app.)*
+
 ## Install
 
 Needs the kaiHEN setup in [Requirements](#requirements).
