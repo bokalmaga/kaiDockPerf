@@ -553,6 +553,9 @@ static void test_focus(void)
     assert(!t.away);
     policy_focus_event(&t, false, false, 2);            // another applet in front
     assert(t.away);
+    assert(policy_focus_answer(false, 1));              // the game says it is in front
+    assert(!policy_focus_answer(true, 2) && !policy_focus_answer(true, 3));
+    assert(policy_focus_answer(true, 0) && !policy_focus_answer(false, 0)); // no answer: events
     FocusTrack left = { 0 };
     policy_focus_event(&left, true, false, 4);
     assert(left.away);

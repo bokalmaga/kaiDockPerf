@@ -14,7 +14,7 @@
 #include <kaihen.h>
 #include <dockperf/protocol.h>
 
-#define MODULE_VERSION 1
+#define MODULE_VERSION 2
 #define MAX_CODE_MODULES 32
 #define ELF_JUMP_SLOT 1026
 #define ELF_GLOB_DAT 1025
@@ -35,6 +35,7 @@ extern int nnOeGetPerformanceMode(void) __asm__("_ZN2nn2oe18GetPerformanceModeEv
 extern bool nnOeTryPopNotificationMessage(u32 *message)
     __asm__("_ZN2nn2oe25TryPopNotificationMessageEPj") __attribute__((weak));
 extern u32 nnOePopNotificationMessage(void) __asm__("_ZN2nn2oe22PopNotificationMessageEv") __attribute__((weak));
+extern int nnOeGetCurrentFocusState(void) __asm__("_ZN2nn2oe20GetCurrentFocusStateEv") __attribute__((weak));
 extern int nnApmGetPerformanceMode(void) __asm__("_ZN2nn3apm18GetPerformanceModeEv") __attribute__((weak));
 extern void nnOeSetOperationModeChangedNotificationEnabled(bool enabled)
     __asm__("_ZN2nn2oe42SetOperationModeChangedNotificationEnabledEb") __attribute__((weak));
@@ -58,6 +59,7 @@ static Service backend;     // open while polling
 static u64 process_id;
 static u64 last_poll_tick;
 static u32 pending_messages; // bit 0: operation mode, bit 1: performance mode
+static u64 last_focus_tick;
 
 //----------------------------------------------------------------------------- the hooks
 
@@ -94,6 +96,18 @@ static void poll_backend(void)
     }
 }
 
+// The game's own focus state, asked at most four times a second from the calls it already makes.
+static void note_focus(void)
+{
+    if (!nnOeGetCurrentFocusState)
+        return;
+    const u64 now = armGetSystemTick();
+    if (now - __atomic_load_n(&last_focus_tick, __ATOMIC_RELAXED) < armGetSystemTickFreq() / 4)
+        return;
+    __atomic_store_n(&last_focus_tick, now, __ATOMIC_RELAXED);
+    __atomic_store_n(&dockperfMailbox.focus, (u32)nnOeGetCurrentFocusState(), __ATOMIC_RELAXED);
+}
+
 static int reported(u8 value, int real, u32 flag)
 {
     if (!(module_flags & DockPerfModuleFlag_Spoof) || !(module_flags & flag) ||
@@ -105,6 +119,7 @@ static int reported(u8 value, int real, u32 flag)
 static int hookGetOperationMode(void)
 {
     count(DockPerfHook_GetOperationMode);
+    note_focus();
     poll_backend();
     const int real = nnOeGetOperationMode();
     __atomic_store_n(&dockperfMailbox.real_op, real, __ATOMIC_RELAXED);
@@ -164,6 +179,7 @@ static bool take_message(u32 *message)
 static bool hookTryPopNotificationMessage(u32 *message)
 {
     count(DockPerfHook_TryPopNotificationMessage);
+    note_focus();
     if (message && take_message(message))
         return true;
     return nnOeTryPopNotificationMessage(message);
@@ -173,6 +189,7 @@ static bool hookTryPopNotificationMessage(u32 *message)
 static u32 hookPopNotificationMessage(void)
 {
     count(DockPerfHook_PopNotificationMessage);
+    note_focus();
     u32 message;
     if (take_message(&message))
         return message;

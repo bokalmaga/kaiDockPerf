@@ -43,5 +43,8 @@ typedef struct {
 // before the launch (HOME Menu) can be recorded late.
 void policy_focus_event(FocusTrack *track, bool is_game, bool is_overlay, uint8_t kind);
 
+// The running game's own answer (1 in focus) wins over the play events; 0 means no answer.
+bool policy_focus_answer(bool by_events, uint32_t game_focus);
+
 bool policy_hold_eligible(bool enabled, const DockPerfProfile *profile, bool focus, bool plugged,
                           bool real_known, bool real_docked);

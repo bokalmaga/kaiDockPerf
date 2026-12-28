@@ -86,6 +86,7 @@ Result write_rc;
 DockPerfMailbox last; // the telemetry last logged
 bool last_valid;
 Result read_rc;
+    uint32_t live_focus; // the game's focus state while its calls advance, else 0
 } MailboxLink;
 
 //----------------------------------------------------------------------------- shared between files

@@ -229,7 +229,11 @@ static void run(LogSink *sink, Services *services)
             fprintf(out, " pid=%" PRIu64, (uint64_t)pid);
         else if (R_FAILED(pid_rc) && pid_rc != NO_APPLICATION_RESULT)
             fprintf(out, " service=pm_dmnt pid_rc=0x%08" PRIx32, (uint32_t)pid_rc);
-        const bool focus = (pid || program_id) && read_focus(out, services, program_id, focus_since);
+        const bool by_events = (pid || program_id) && read_focus(out, services, program_id, focus_since);
+        const uint32_t game_focus = pid && link.pid == pid ? link.live_focus : 0;
+        const bool focus = policy_focus_answer(by_events, game_focus);
+        if (game_focus)
+            fprintf(out, " game_focus=%" PRIu32, game_focus);
         const bool plugged = read_power(out, &services->psm);
         ApmPerformanceMode apm_mode = ApmPerformanceMode_Invalid;
         const Result apm_rc = services->apm.open ? apmGetPerformanceMode(&apm_mode) : services->apm.result;

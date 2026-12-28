@@ -43,8 +43,10 @@ static bool mailbox_exchange(FILE *line, Service *ro, MailboxLink *link, const L
         event = true;
     }
     link->read_rc = rc;
-    if (R_FAILED(rc) || box.magic != DOCKPERF_MAILBOX_MAGIC)
+    if (R_FAILED(rc) || box.magic != DOCKPERF_MAILBOX_MAGIC) {
+        link->live_focus = 0;
         return event;
+    }
     const bool changed = !link->last_valid || box.real_op != link->last.real_op ||
             box.real_perf != link->last.real_perf ||
             box.delivered_seq != link->last.delivered_seq || box.injected != link->last.injected ||
@@ -59,6 +61,17 @@ static bool mailbox_exchange(FILE *line, Service *ro, MailboxLink *link, const L
                 box.real_op, box.real_perf, box.delivered_seq, box.injected, box.op_notify, box.perf_notify);
         for (int i = 0; i < DockPerfHook_Count; i++)
             fprintf(line, "%s%" PRIu32, i ? "," : "", box.calls[i]);
+        event = true;
+    }
+    // A suspended or idle game cannot correct an old answer, so it counts only while calls advance.
+    uint32_t calls = 0, before = 0;
+    for (int i = 0; i < DockPerfHook_Count; i++) {
+        calls += box.calls[i];
+        before += link->last.calls[i];
+    }
+    link->live_focus = link->last_valid && calls != before && box.size >= sizeof(box) ? box.focus : 0;
+    if (box.size >= sizeof(box) && (!link->last_valid || box.focus != link->last.focus)) {
+        fprintf(line, " game_focus_now=%" PRIu32, box.focus);
         event = true;
     }
     link->last = box;
@@ -81,6 +94,7 @@ bool mailbox_sync(FILE *line, Services *services, MailboxLink *link, const Launc
     const bool news = rc != services->ro_rc;
     services->ro_rc = rc;
     if (R_FAILED(rc)) {
+        link->live_focus = 0;
         if (news)
             fprintf(line, " ro_dmnt_rc=0x%08" PRIx32, (uint32_t)rc);
         return news;

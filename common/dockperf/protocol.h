@@ -205,6 +205,7 @@ typedef struct {
     uint32_t delivered_seq;        // the last seq whose messages were handed to the game
     uint32_t injected;             // messages added
     uint32_t op_notify, perf_notify; // last Set*ChangedNotificationEnabled argument, 0xFF unset
+    uint32_t focus;                // nn::oe focus state: 1 in focus, 2 or 3 not; 0 not reported
 } DockPerfMailbox;
 
 #define DOCKPERF_MAILBOX_COMMAND_OFFSET 8

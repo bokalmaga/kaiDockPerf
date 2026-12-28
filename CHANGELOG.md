@@ -1,5 +1,12 @@
 # Changelog - `bokalmaga/kaiDockPerf`
 
+## v1.0.15-oc - In-Game Focus Telemetry via Hook Mailbox
+
+### Direct In-Game Focus Reporting (`hook/source/hook.c`, `common/dockperf/protocol.h`, `backend/source/mailbox.c`)
+* Added `uint32_t focus` to `DockPerfMailbox` and bumped the hook module to `MODULE_VERSION 2` to query `nn::oe::GetCurrentFocusState()` (throttled to at most 4 checks per second) directly from inside hooked games.
+* Validates in `mailbox_exchange()` that hook call counters advance before trusting `box.focus`, ensuring suspended or frozen games never hold boosted clocks when backgrounded.
+* Expanded `tests/test.c` host unit tests to verify mailbox focus priority and stale-mailbox fallback behavior.
+
 ## v1.0.14-oc - Launch Focus Tracking & Play-Event Epoch Fix
 
 ### Launch-Scoped Focus Tracking (`backend/source/policy.c`, `backend/source/policy.h`, `backend/source/sensors.c`, `backend/source/main.c`)

@@ -75,6 +75,11 @@ void policy_focus_event(FocusTrack *track, bool is_game, bool is_overlay, uint8_
     }
 }
 
+bool policy_focus_answer(bool by_events, uint32_t game_focus)
+{
+    return game_focus ? game_focus == 1 : by_events;
+}
+
 bool policy_hold_eligible(bool enabled, const DockPerfProfile *profile, bool focus, bool plugged,
                           bool real_known, bool real_docked)
 {
