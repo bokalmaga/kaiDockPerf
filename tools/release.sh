@@ -34,8 +34,16 @@ sh tests/run.sh
 out=$root/dist
 stage=$out/kaiDockPerf-$version
 rm -rf "$stage" "$stage.zip"
-mkdir -p "$stage/sd/kaihen/plugins" "$stage/sd/switch/.overlays" "$stage/module"
-cp backend/build/dockperf.nso "$stage/sd/kaihen/plugins/"
+mkdir -p "$stage/sd/kaihen/plugins/dockperf" "$stage/sd/switch/.overlays" "$stage/module"
+cp backend/build/dockperf.nso "$stage/sd/kaihen/plugins/dockperf/"
+cat > "$stage/sd/kaihen/plugins/dockperf/toolbox.json" <<'JSON'
+{
+    "name": "DockPerf",
+    "tid": "0400000000000012",
+    "requires_reboot": false,
+    "load_priority": 50
+}
+JSON
 cp ui/build/dockperf-ui.nro "$stage/sd/switch/"
 cp overlay/build/dockperf.ovl "$stage/sd/switch/.overlays/"
 # Not under sd/: copied over kaiHEN's attach module it would replace it without keeping it.
@@ -46,13 +54,13 @@ cat > "$stage/INSTALL.txt" <<EOF
 kaiDockPerf $version
 
 Copy the contents of sd/ to the root of the SD card:
-  sd/kaihen/plugins/dockperf.nso   backend plugin
+  sd/kaihen/plugins/dockperf/dockperf.nso   backend plugin
   sd/switch/dockperf-ui.nro        frontend, started from hbmenu
 
 Then open DockPerf from hbmenu and use "Module and whitelist" to install the in-game module.
 module/subsdk is the same module, for installing by hand: see README.md, "Install".
 
-Needs kaiHEN 20261201.1 (the version tested). Read the disclaimer in README.md first.
+Needs kaiHEN 1.0.0+ and Ultrahand 2.7.0+ (sdout-ounce.zip). Read the disclaimer in README.md first.
 EOF
 (cd "$out" && rm -f "kaiDockPerf-$version.zip" && \
   zip -qr "kaiDockPerf-$version.zip" "kaiDockPerf-$version")

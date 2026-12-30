@@ -64,7 +64,7 @@ static void save_seen(const SeenList *seen)
         rename(temp, SEEN_PATH);
 }
 static char discard_buffer[16384];
-static void run(LogSink *sink, Services *services)
+static void run(LogSink *sink, Services *services, Handle exit_event)
 {
     FILE *discard = fmemopen(discard_buffer, sizeof(discard_buffer), "w");
     FILE *log = sink->stage;
@@ -407,7 +407,22 @@ static void run(LogSink *sink, Services *services)
         if (restarted)
             relog = true;
         previous_ms = elapsed_ms;
-        svcSleepThread((s64)config.global.interval_ms * 1000000);
+        if (exit_event != INVALID_HANDLE) {
+            s32 idx = -1;
+            const Result wait_rc = svcWaitSynchronization(&idx, &exit_event, 1, (u64)config.global.interval_ms * 1000000ULL);
+            if (R_SUCCEEDED(wait_rc)) {
+                if (hold_active(&hold)) {
+                    hold_release(sink->stage, &io, apm_io_switch(), &hold, real_docked, "plugin_exit");
+                    if (logging)
+                        log_commit(sink, elapsed_ms);
+                }
+                if (link.pid)
+                    mailbox_close(&link);
+                break;
+            }
+        } else {
+            svcSleepThread((s64)config.global.interval_ms * 1000000);
+        }
         elapsed_ms = armTicksToNs(armGetSystemTick() - start_tick) / 1000000;
     }
 }
@@ -428,6 +443,9 @@ int main(void)
     // the boot (HEN is busy with RO while it sets up LayeredFS).
     static PluginService service;
     const Result service_rc = pluginServiceStart(&service, control, handle_command, NULL);
+    Handle exit_event = INVALID_HANDLE;
+    if (R_SUCCEEDED(service_rc) && R_FAILED(pluginServiceAcceptExit(&service, &exit_event)))
+        exit_event = INVALID_HANDLE;
     svcSignalEvent(ready);
     svcSleepThread(UINT64_C(2000000000));
     rc = fsInitialize();
@@ -454,6 +472,11 @@ int main(void)
     }
     if (R_FAILED(service_rc))
         fprintf(stage, "warning=service_start_rc=0x%08" PRIx32 "\n", (uint32_t)service_rc);
-    run(&sink, &services);
+    run(&sink, &services, exit_event);
+    if (R_SUCCEEDED(service_rc))
+        pluginServiceStop(&service);
+    fsdevUnmountAll();
+    fsExit();
+    pluginRuntimeExit();
     return EXIT_SUCCESS;
 }

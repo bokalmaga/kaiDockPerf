@@ -25,7 +25,7 @@ jobs:
             ultra=repo   # release builds with the copy in the repo, so do the same
           fi
           devkit=${devkit:-707bcc9f2ce4042bd34eff03b6d3f7eb2670aa2b}
-          ultra=${ultra:-543ab8c0d4a8f5d9216d76cc187d995ed91e4e6e}
+          ultra=${ultra:-285a73b18e9bc66fc83337b35d87f60c5c1f012f}
           echo "devkit=$devkit, libultrahand=$ultra"
           echo "devkit=$devkit" >> "$GITHUB_OUTPUT"
           echo "ultra=$ultra" >> "$GITHUB_OUTPUT"
@@ -59,7 +59,7 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/work -w /work ounce-devkit:latest \
             make -C overlay DEVKITPRO=/opt/devkitpro VERSION="$version"
           mkdir -p "$RUNNER_TEMP/out/switch/.overlays"
-          cp "$(find overlay -name DockPerf.ovl | head -n 1)" "$RUNNER_TEMP/out/switch/.overlays/DockPerf.ovl"
+          cp overlay/build/dockperf.ovl "$RUNNER_TEMP/out/switch/.overlays/dockperf.ovl"
 
       - uses: actions/upload-artifact@v4
         with:
