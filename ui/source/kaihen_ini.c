@@ -155,9 +155,7 @@ int kaihen_ini_game_attach(const char *text, uint64_t program_id)
 
 bool kaihen_ini_attaches(const char *text, uint64_t program_id)
 {
-    // isApplicationProgramId in kaiHEN's layeredfs/program_id.hpp.
-    const uint64_t space = program_id >> 56;
-    if ((space != 0x01 && space != 0x04) || (program_id & 0x00ffffffffffffffull) < 0x10000)
+    if (program_id >> 56 != 0x04)
         return false;
     const int own = kaihen_ini_game_attach(text, program_id);
     return own >= 0 ? own == 1 : kaihen_ini_global_attach(text) == 1;
